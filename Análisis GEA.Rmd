@@ -1,0 +1,197 @@
+---
+title: "Análisis GEA"
+output: html_document
+date: "2026-03-26"
+---
+
+```{r}
+library(limma)
+library(edgeR)
+library(ggplot2)
+library(pheatmap)
+library(dplyr)
+library(ggrepel)
+library(tidyr)
+
+expr <- readRDS("data/processed/expr_for_limma.rds")
+meta <- readRDS("data/processed/meta_for_limma.rds")
+```
+```{r}
+# Crear variable de grupo
+meta$group_DE <- ifelse(meta$ClinGroup == "TNBC", "TNBC", "REST")
+
+# Si ClinGroup es NA, group_DE también debe ser NA
+meta$group_DE[is.na(meta$ClinGroup)] <- NA
+
+# Ver cuántos NA hay
+table(meta$group_DE, useNA = "ifany")
+
+# Quedarnos solo con muestras con grupo definido
+keep_samples <- !is.na(meta$group_DE)
+
+meta_de <- meta[keep_samples, , drop = FALSE]
+expr_de <- expr[, keep_samples, drop = FALSE]
+
+# Convertir a factor
+meta_de$group_DE <- factor(meta_de$group_DE, levels = c("REST", "TNBC"))
+```
+
+```{r}
+# Crear batch 
+meta_de$batch <- interaction(
+  meta_de$SequencerSerial,
+  meta_de$LibraryProtocol,
+  meta_de$ReadString,
+  drop = TRUE
+)
+meta_de$batch <- as.factor(meta_de$batch)
+
+# Matriz de diseño con batch incluido
+design <- model.matrix(~ 0 + group_DE + batch, data = meta_de)
+colnames(design) <- make.names(colnames(design))
+
+# Contraste TNBC vs REST
+contrast_matrix <- makeContrasts(
+  TNBC_vs_REST = group_DETNBC - group_DEREST,
+  levels = design
+)
+
+# Ajuste del modelo lineal corrigiendo por batch
+fit <- lmFit(expr_de, design)
+fit <- contrasts.fit(fit, contrast_matrix)
+fit <- eBayes(fit, trend = TRUE)
+
+# Diagnóstico media-varianza
+plotSA(fit, main = "Mean-variance trend")
+```
+
+En principio, no usar ni voom ni arrayweights, al no observarse herecedasticidad significativa.
+
+```{r}
+results <- topTable(
+  fit,
+  coef = "TNBC_vs_REST",
+  number = Inf,          # todos los genes
+  adjust.method = "BH",  # FDR
+  sort.by = "P"
+)
+
+# Ver primeras filas
+head(results)
+```
+
+```{r}
+sig_genes <- results[results$adj.P.Val < 0.05, ]
+
+# Número de genes significativos
+nrow(sig_genes)
+
+# Sobreexpresados en TNBC
+up_genes <- sig_genes[sig_genes$logFC > 0, ]
+
+# Infraexpresados en TNBC
+down_genes <- sig_genes[sig_genes$logFC < 0, ]
+
+cat("Up en TNBC:", nrow(up_genes), "\n")
+cat("Down en TNBC:", nrow(down_genes), "\n")
+```
+
+```{r}
+results$DE_status <- "Not significant"
+results$DE_status[results$adj.P.Val < 0.05 & results$logFC > 0] <- "Up in TNBC"
+results$DE_status[results$adj.P.Val < 0.05 & results$logFC < 0] <- "Down in TNBC"
+
+table(results$DE_status)
+```
+
+```{r}
+volcano_df <- results
+volcano_df$gene <- rownames(volcano_df)
+
+# Clasificación
+volcano_df$DE_status <- "Not significant"
+volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC > 0] <- "Up in TNBC"
+volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC < 0] <- "Down in TNBC"
+```
+
+```{r}
+ggplot(volcano_df, aes(x = logFC, y = -log10(adj.P.Val), color = DE_status)) +
+  geom_point(alpha = 0.7, size = 1.2) +
+  theme_minimal() +
+  labs(
+    title = "Volcano plot: TNBC vs REST",
+    x = "log2 Fold Change",
+    y = "-log10(adj.P.Val)",
+    color = ""
+  ) +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed")
+```
+
+```{r}
+# Genes más expresados
+top_genes <- rownames(sig_genes)[1:min(25, nrow(sig_genes))]
+
+# Matriz de expresión
+expr_top <- expr_de[top_genes, , drop = FALSE]
+```
+
+```{r}
+# Definiciónd e grupos para el heatmap
+annotation_col <- data.frame(
+  ClinGroup = meta_de$ClinGroup,
+  group_DE = meta_de$group_DE
+)
+
+rownames(annotation_col) <- meta_de$GEX.assay
+
+pheatmap(
+  expr_top,
+  scale = "row",                  
+  annotation_col = annotation_col,
+  show_rownames = TRUE,
+  show_colnames = FALSE,
+  clustering_method = "complete",
+  main = paste("Top", length(top_genes), "genes - TNBC vs REST")
+)
+```
+
+```{r}
+top_box_genes <- rownames(results)[1:min(6, nrow(sig_genes))]
+
+p <- ggplot(boxplot_df, aes(x = group_DE, y = expression, fill = group_DE)) +
+  geom_boxplot(outlier.shape = NA, alpha = 0.7) +
+  geom_jitter(width = 0.15, size = 0.8, alpha = 0.5) +
+  facet_wrap(~ gene, scales = "free_y") +
+  theme_minimal() +
+  labs(
+    title = "Top genes: TNBC vs REST",
+    x = "",
+    y = "log2(FPKM + 1)"
+  )
+
+print(p)
+```
+
+```{r}
+library(clusterProfiler)
+library(org.Hs.eg.db)
+
+# Convertir IDs (si son ENSG → SYMBOL)
+genes <- rownames(sig_genes)
+genes_clean <- sub("\\..*", "", genes)
+
+# Ejemplo GO
+ego <- enrichGO(
+  gene = genes_clean,
+  OrgDb = org.Hs.eg.db,
+  keyType = "ENSEMBL",
+  ont = "BP",
+  pAdjustMethod = "BH"
+)
+
+dotplot(ego, showCategory = 10)
+```
+
+
+
