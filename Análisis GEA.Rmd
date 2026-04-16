@@ -4,7 +4,7 @@ output: html_document
 date: "2026-03-26"
 ---
 
-```{r}
+```{r cargar-librerias, message=FALSE, warning=FALSE}
 library(limma)
 library(edgeR)
 library(ggplot2)
@@ -16,7 +16,8 @@ library(tidyr)
 expr <- readRDS("data/processed/expr_for_limma.rds")
 meta <- readRDS("data/processed/meta_for_limma.rds")
 ```
-```{r}
+
+```{r definir-grupos, message=FALSE, warning=FALSE}
 # Crear variable de grupo
 meta$group_DE <- ifelse(meta$ClinGroup == "TNBC", "TNBC", "REST")
 
@@ -30,18 +31,32 @@ table(meta$group_DE, useNA = "ifany")
 keep_samples <- !is.na(meta$group_DE)
 
 meta_de <- meta[keep_samples, , drop = FALSE]
-expr_de <- expr[, keep_samples, drop = FALSE]
+expr_de  <- expr[, keep_samples, drop = FALSE]
 
 # Convertir a factor
 meta_de$group_DE <- factor(meta_de$group_DE, levels = c("REST", "TNBC"))
 ```
 
-```{r}
-# Crear batch 
+```{r batch, message=FALSE, warning=FALSE}
+# 1. Batch con drop = TRUE
 meta_de$batch <- interaction(
   meta_de$SequencerSerial,
   meta_de$LibraryProtocol,
-  meta_de$ReadString,
+  drop = TRUE
+)
+
+# 2. Cross-tab batch x grupo. Queremos ver casillas balanceadas, no ceros
+print(table(meta_de$batch, meta_de$group_DE))
+
+# 3. Tamano por nivel de batch. Descartar niveles muy pequenos
+print(sort(table(meta_de$batch)))
+```
+
+```{r modelo-limma, message=FALSE, warning=FALSE}
+# Crear batch
+meta_de$batch <- interaction(
+  meta_de$SequencerSerial,
+  meta_de$LibraryProtocol,
   drop = TRUE
 )
 meta_de$batch <- as.factor(meta_de$batch)
@@ -59,138 +74,146 @@ contrast_matrix <- makeContrasts(
 # Ajuste del modelo lineal corrigiendo por batch
 fit <- lmFit(expr_de, design)
 fit <- contrasts.fit(fit, contrast_matrix)
-fit <- eBayes(fit, trend = TRUE)
+fit <- treat(fit, lfc = 1, trend = TRUE)
 
 # Diagnóstico media-varianza
 plotSA(fit, main = "Mean-variance trend")
 ```
 
-En principio, no usar ni voom ni arrayweights, al no observarse herecedasticidad significativa.
+En principio, no usar ni voom ni arrayweights, al no observarse heteroscedasticidad significativa.
 
-```{r}
-results <- topTable(
-  fit,
-  coef = "TNBC_vs_REST",
-  number = Inf,          # todos los genes
-  adjust.method = "BH",  # FDR
-  sort.by = "P"
-)
+```{r resultados-DE, message=FALSE, warning=FALSE}
+results <- topTreat(fit, coef = "TNBC_vs_REST", number = Inf, sort.by = "P")
+
+# Añadir columna de estado DE (una sola vez, reutilizada en todos los análisis)
+results$DE_status <- "Not significant"
+results$DE_status[results$adj.P.Val < 0.05 & results$logFC >  1] <- "Up in TNBC"
+results$DE_status[results$adj.P.Val < 0.05 & results$logFC < -1] <- "Down in TNBC"
+
+table(results$DE_status)
 
 # Ver primeras filas
 head(results)
 ```
 
-```{r}
-sig_genes <- results[results$adj.P.Val < 0.05, ]
+```{r genes-significativos, message=FALSE, warning=FALSE}
+# Filtro combinado: significancia + magnitud de efecto
+lfc_cutoff <- 1  # |log2FC| > 1 equivale a fold change > 2x
+sig_genes  <- results[results$adj.P.Val < 0.05 & abs(results$logFC) > lfc_cutoff, ]
 
 # Número de genes significativos
 nrow(sig_genes)
 
-# Sobreexpresados en TNBC
-up_genes <- sig_genes[sig_genes$logFC > 0, ]
-
-# Infraexpresados en TNBC
+up_genes   <- sig_genes[sig_genes$logFC > 0, ]
 down_genes <- sig_genes[sig_genes$logFC < 0, ]
-
-cat("Up en TNBC:", nrow(up_genes), "\n")
+cat("Up en TNBC:",   nrow(up_genes),   "\n")
 cat("Down en TNBC:", nrow(down_genes), "\n")
 ```
 
-```{r}
-results$DE_status <- "Not significant"
-results$DE_status[results$adj.P.Val < 0.05 & results$logFC > 0] <- "Up in TNBC"
-results$DE_status[results$adj.P.Val < 0.05 & results$logFC < 0] <- "Down in TNBC"
-
-table(results$DE_status)
-```
-
-```{r}
-volcano_df <- results
+```{r volcano-plot, message=FALSE, warning=FALSE}
+volcano_df      <- results
 volcano_df$gene <- rownames(volcano_df)
 
-# Clasificación
 volcano_df$DE_status <- "Not significant"
-volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC > 0] <- "Up in TNBC"
-volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC < 0] <- "Down in TNBC"
-```
+volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC >  lfc_cutoff] <- "Up in TNBC"
+volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC < -lfc_cutoff] <- "Down in TNBC"
 
-```{r}
-ggplot(volcano_df, aes(x = logFC, y = -log10(adj.P.Val), color = DE_status)) +
+volcano_plot <- ggplot(volcano_df, aes(x = logFC, y = -log10(adj.P.Val), color = DE_status)) +
   geom_point(alpha = 0.7, size = 1.2) +
   theme_minimal() +
   labs(
     title = "Volcano plot: TNBC vs REST",
-    x = "log2 Fold Change",
-    y = "-log10(adj.P.Val)",
+    x     = "log2 Fold Change",
+    y     = "-log10(adj.P.Val)",
     color = ""
   ) +
   geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
-  geom_vline(xintercept = c(-1, 1), linetype = "dashed")
+  geom_vline(xintercept = c(-1, 1),     linetype = "dashed")
+print(volcano_plot)
 ```
 
-```{r}
-# Genes más expresados
+```{r heatmap-top-genes, message=FALSE, warning=FALSE}
+# Top 25 genes más significativos (de sig_genes, no de results)
 top_genes <- rownames(sig_genes)[1:min(25, nrow(sig_genes))]
 
 # Matriz de expresión
 expr_top <- expr_de[top_genes, , drop = FALSE]
-```
 
-```{r}
-# Definiciónd e grupos para el heatmap
+# Definición de grupos para el heatmap
 annotation_col <- data.frame(
   ClinGroup = meta_de$ClinGroup,
-  group_DE = meta_de$group_DE
+  group_DE  = meta_de$group_DE
 )
-
 rownames(annotation_col) <- meta_de$GEX.assay
+
+# Por si alguno de los top 25 tiene varianza 0
+row_var <- apply(expr_top, 1, var, na.rm = TRUE)
+expr_top <- expr_top[row_var > 0 & !is.na(row_var), ]
 
 pheatmap(
   expr_top,
-  scale = "row",                  
-  annotation_col = annotation_col,
-  show_rownames = TRUE,
-  show_colnames = FALSE,
-  clustering_method = "complete",
-  main = paste("Top", length(top_genes), "genes - TNBC vs REST")
+  scale              = "row",
+  annotation_col     = annotation_col,
+  show_rownames      = TRUE,
+  show_colnames      = FALSE,
+  clustering_method  = "complete",
+  main               = paste("Top", nrow(expr_top), "genes - TNBC vs REST")
 )
 ```
 
-```{r}
+```{r boxplot-top-genes, message=FALSE, warning=FALSE}
+# Top 6 genes más significativos (de sig_genes)
 top_box_genes <- rownames(results)[1:min(6, nrow(sig_genes))]
+
+# Construir data.frame largo para ggplot
+boxplot_df <- data.frame(
+  expression = as.vector(expr_de[top_box_genes, ]),
+  gene       = rep(top_box_genes, each = ncol(expr_de)),
+  group_DE   = rep(meta_de$group_DE, times = length(top_box_genes))
+)
 
 p <- ggplot(boxplot_df, aes(x = group_DE, y = expression, fill = group_DE)) +
   geom_boxplot(outlier.shape = NA, alpha = 0.7) +
   geom_jitter(width = 0.15, size = 0.8, alpha = 0.5) +
   facet_wrap(~ gene, scales = "free_y") +
   theme_minimal() +
-  labs(
-    title = "Top genes: TNBC vs REST",
-    x = "",
-    y = "log2(FPKM + 1)"
-  )
+  labs(title = "Top genes: TNBC vs REST", x = "", y = "log2(FPKM + 1)")
 
 print(p)
 ```
 
-```{r}
+```{r gsea, message=FALSE, warning=FALSE}
 library(clusterProfiler)
 library(org.Hs.eg.db)
+library(enrichplot)
 
-# Convertir IDs (si son ENSG → SYMBOL)
-genes <- rownames(sig_genes)
-genes_clean <- sub("\\..*", "", genes)
+gene_stat <- results$t
+names(gene_stat) <- rownames(results)
+gene_stat <- gene_stat[!is.na(gene_stat)]
+gene_stat <- sort(gene_stat, decreasing = TRUE)
+gene_stat <- gene_stat[!duplicated(names(gene_stat))]
 
-# Ejemplo GO
-ego <- enrichGO(
-  gene = genes_clean,
-  OrgDb = org.Hs.eg.db,
-  keyType = "ENSEMBL",
-  ont = "BP",
-  pAdjustMethod = "BH"
+set.seed(123)
+gsea_bp <- gseGO(
+  geneList      = gene_stat,
+  OrgDb         = org.Hs.eg.db,
+  keyType       = "ENSEMBL",
+  ont           = "BP",
+  minGSSize     = 15,
+  maxGSSize     = 500,
+  pAdjustMethod = "BH",
+  pvalueCutoff  = 0.25,
+  nPermSimple   = 10000,
+  verbose       = FALSE
 )
 
-dotplot(ego, showCategory = 10)
+gsea_bp@result <- gsea_bp@result[!is.na(gsea_bp@result$enrichmentScore), ]
+
+dotplot_gsea <- dotplot(gsea_bp, showCategory = 10, split = ".sign") +
+  facet_grid(. ~ .sign)
+print(dotplot_gsea)
+ridgeplot(gsea_bp, showCategory = 10)
+
 ```
 
 
