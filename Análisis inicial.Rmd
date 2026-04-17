@@ -63,7 +63,7 @@ dim(expr_mat)
 ```
 
 ```{r transformacion-log2, message=FALSE, warning=FALSE}
-# Aplicamos la transformación log2(FPKM + 1)
+# Aplicamos la transformación log2(FPKM + 1).
 expr_log2 <- log2(expr_mat + 1)
 
 # Rango de valores
