@@ -167,7 +167,7 @@ top_box_genes <- rownames(results)[1:min(6, nrow(sig_genes))]
 
 # Construir data.frame largo para ggplot
 boxplot_df <- data.frame(
-  expression = as.vector(expr_de[top_box_genes, ]),
+  expression = as.vector(t(expr_de[top_box_genes, ])),
   gene       = rep(top_box_genes, each = ncol(expr_de)),
   group_DE   = rep(meta_de$group_DE, times = length(top_box_genes))
 )
@@ -187,13 +187,14 @@ library(clusterProfiler)
 library(org.Hs.eg.db)
 library(enrichplot)
 
+# Vector ordenado con TODOS los genes testados
+# Estadistico recomendado: signo del logFC * -log10(P.Value). Captura como 0 p.values muy pequeños
 gene_stat <- results$t
-names(gene_stat) <- rownames(results)
-gene_stat <- gene_stat[!is.na(gene_stat)]
+names(gene_stat) <- sub("\\..*", "", rownames(results))  # quitar version Ensembl
 gene_stat <- sort(gene_stat, decreasing = TRUE)
 gene_stat <- gene_stat[!duplicated(names(gene_stat))]
 
-set.seed(123)
+set.seed(123)  # gseGO es estocastico
 gsea_bp <- gseGO(
   geneList      = gene_stat,
   OrgDb         = org.Hs.eg.db,
@@ -202,19 +203,43 @@ gsea_bp <- gseGO(
   minGSSize     = 15,
   maxGSSize     = 500,
   pAdjustMethod = "BH",
-  pvalueCutoff  = 0.25,
-  nPermSimple   = 10000,
+  pvalueCutoff  = 0.05,
+  eps = 0,                  # Evita p.valores igual a cero
   verbose       = FALSE
 )
 
-gsea_bp@result <- gsea_bp@result[!is.na(gsea_bp@result$enrichmentScore), ]
-
-dotplot_gsea <- dotplot(gsea_bp, showCategory = 10, split = ".sign") +
-  facet_grid(. ~ .sign)
-print(dotplot_gsea)
-ridgeplot(gsea_bp, showCategory = 10)
+dotplot(gsea_bp, showCategory = 15, split = ".sign") + facet_grid(. ~ .sign)
+ridgeplot(gsea_bp, showCategory = 15)
 
 ```
+```{r hallmarks, message=FALSE, warning=FALSE}
+library(msigdbr)
+library(fgsea)
+
+# Convertir hallmark a lista nombrada (formato que fgsea necesita)
+hallmark_list <- split(hallmark$ensembl_gene, hallmark$gs_name)
+hallmark_list <- lapply(hallmark_list, function(x) x[!is.na(x)])
+
+# GSEA con fgsea directamente
+set.seed(123)
+fgsea_res <- fgsea(
+  pathways  = hallmark_list,
+  stats     = gene_stat,
+  minSize   = 15,
+  maxSize   = 500,
+  eps       = 0,             # importante: evita el error de ES
+  nPermSimple = 10000
+)
+
+# Ver cuántos pathways devolvió fgsea en total
+nrow(fgsea_res)
+
+# Ver los top 10 sin filtrar
+fgsea_res[order(abs(NES),decreasing = TRUE)][1:10, .(pathway, NES, pval, padj, size)]
+```
+
+
+
 
 
 
