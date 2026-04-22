@@ -1,0 +1,180 @@
+---
+title: "Análisis de Sensibilidad: PAM50 vs IHC"
+output: html_document
+date: "2026-04-22"
+---
+
+```{r cargar-datos, message=FALSE, warning=FALSE}
+library(limma)
+library(edgeR)
+library(ggplot2)
+library(dplyr)
+
+# Datos crudos
+expr <- readRDS("data/processed/expr_for_limma.rds")
+meta <- readRDS("data/processed/meta_for_limma.rds")
+
+# Resultados del análisis principal (PAM50 SSP)
+results_pam50   <- readRDS("data/processed/results_PAM50.rds")
+sig_genes_pam50 <- readRDS("data/processed/sig_genes_PAM50.rds")
+gene_stat_pam50 <- readRDS("data/processed/gene_stat_PAM50.rds")
+
+cat("Genes DE PAM50 — Up in Basal:",   sum(sig_genes_pam50$logFC > 0), "\n")
+cat("Genes DE PAM50 — Down in Basal:", sum(sig_genes_pam50$logFC < 0), "\n")
+```
+
+
+```{r de-ihc, message=FALSE, warning=FALSE}
+# Clasificación por IHC (ClinGroup)
+meta$group_DE <- ifelse(meta$ClinGroup == "TNBC", "TNBC", "REST")
+meta$group_DE[is.na(meta$ClinGroup)] <- NA
+
+# Quedarnos solo con muestras con grupo definido
+keep_samples <- !is.na(meta$group_DE)
+meta_de_ihc  <- meta[keep_samples, , drop = FALSE]
+expr_de_ihc  <- expr[, keep_samples, drop = FALSE]
+
+# Factor
+meta_de_ihc$group_DE <- factor(meta_de_ihc$group_DE, levels = c("REST", "TNBC"))
+
+# Batch
+meta_de_ihc$batch <- interaction(
+  meta_de_ihc$SequencerSerial,
+  meta_de_ihc$LibraryProtocol,
+  drop = TRUE
+)
+
+# Modelo
+design_ihc <- model.matrix(~ 0 + group_DE + batch, data = meta_de_ihc)
+colnames(design_ihc) <- make.names(colnames(design_ihc))
+
+contrast_ihc <- makeContrasts(
+  TNBC_vs_REST = group_DETNBC - group_DEREST,
+  levels = design_ihc
+)
+
+fit_ihc <- lmFit(expr_de_ihc, design_ihc)
+fit_ihc <- contrasts.fit(fit_ihc, contrast_ihc)
+fit_ihc <- treat(fit_ihc, lfc = 1, trend = TRUE)
+
+results_ihc <- topTreat(fit_ihc, coef = "TNBC_vs_REST", number = Inf, sort.by = "P")
+
+results_ihc$DE_status <- "Not significant"
+results_ihc$DE_status[results_ihc$adj.P.Val < 0.05 & results_ihc$logFC >  1] <- "Up in TNBC"
+results_ihc$DE_status[results_ihc$adj.P.Val < 0.05 & results_ihc$logFC < -1] <- "Down in TNBC"
+
+sig_genes_ihc <- results_ihc[results_ihc$adj.P.Val < 0.05 & abs(results_ihc$logFC) > 1, ]
+
+cat("Genes DE IHC — Up in TNBC:",   sum(sig_genes_ihc$logFC > 0), "\n")
+cat("Genes DE IHC — Down in TNBC:", sum(sig_genes_ihc$logFC < 0), "\n")
+```
+
+
+```{r venn, message=FALSE, warning=FALSE}
+library(ggVennDiagram)
+
+# IDs de genes significativos en cada definición
+genes_pam50 <- rownames(sig_genes_pam50)
+genes_ihc   <- rownames(sig_genes_ihc)
+
+# Solapamiento
+solo_pam50  <- setdiff(genes_pam50, genes_ihc)
+solo_ihc    <- setdiff(genes_ihc,   genes_pam50)
+compartidos <- intersect(genes_pam50, genes_ihc)
+
+cat("Solo en PAM50:", length(solo_pam50), "\n")
+cat("Solo en IHC:",  length(solo_ihc),   "\n")
+cat("Compartidos:",  length(compartidos), "\n")
+
+# Diagrama de Venn
+ggVennDiagram(
+  list(PAM50 = genes_pam50, IHC = genes_ihc),
+  label_alpha = 0
+) +
+  scale_fill_gradient(low = "white", high = "steelblue") +
+  labs(title = "Solapamiento genes DE: PAM50 SSP vs IHC") +
+  theme(legend.position = "none")
+```
+
+```{r correlacion-logfc, message=FALSE, warning=FALSE}
+# Genes presentes en ambos resultados
+genes_comunes <- intersect(rownames(results_pam50), rownames(results_ihc))
+
+# Data frame con logFC de ambas definiciones
+corr_df <- data.frame(
+  logFC_PAM50 = results_pam50[genes_comunes, "logFC"],
+  logFC_IHC   = results_ihc[genes_comunes,   "logFC"]
+)
+
+# Correlación
+r <- cor(corr_df$logFC_PAM50, corr_df$logFC_IHC, method = "pearson")
+cat("Correlación de Pearson (logFC PAM50 vs IHC):", round(r, 3), "\n")
+
+# Scatter plot
+ggplot(corr_df, aes(x = logFC_PAM50, y = logFC_IHC)) +
+  geom_point(alpha = 0.2, size = 0.8, color = "gray40") +
+  geom_smooth(method = "lm", color = "firebrick", linewidth = 0.8) +
+  annotate("text", x = -Inf, y = Inf, hjust = -0.2, vjust = 1.5,
+           label = paste0("r = ", round(r, 3)), size = 4.5) +
+  theme_minimal() +
+  labs(
+    title = "Correlación de logFC: PAM50 SSP vs IHC",
+    x     = "logFC (Basal vs nonBasal)",
+    y     = "logFC (TNBC vs REST)"
+  )
+```
+```{r tabla-comparativa, message=FALSE, warning=FALSE}
+library(knitr)
+
+# Top 20 genes DE en cada definición
+top_pam50 <- head(sig_genes_pam50[order(sig_genes_pam50$adj.P.Val), ], 20)
+top_ihc   <- head(sig_genes_ihc[order(sig_genes_ihc$adj.P.Val), ],   20)
+
+# Tabla PAM50
+kable(
+  top_pam50[, c("logFC", "adj.P.Val", "DE_status")],
+  digits  = 3,
+  caption = "Top 20 genes DE — PAM50 SSP (Basal vs nonBasal)"
+)
+
+# Tabla IHC
+kable(
+  top_ihc[, c("logFC", "adj.P.Val", "DE_status")],
+  digits  = 3,
+  caption = "Top 20 genes DE — IHC (TNBC vs REST)"
+)
+
+# Qué genes del top 20 PAM50 están también en el top 20 IHC
+cat("\nGenes en el top 20 de ambas definiciones:\n")
+print(intersect(rownames(top_pam50), rownames(top_ihc)))
+```
+
+```{r discordantes, message=FALSE, warning=FALSE}
+# Muestras discordantes: TNBC por IHC pero no Basal por PAM50
+discordantes <- meta[
+  !is.na(meta$ClinGroup) & !is.na(meta$SSP.PAM50) &
+  meta$ClinGroup == "TNBC" & meta$SSP.PAM50 != "Basal", 
+]
+
+cat("Total muestras TNBC-no-Basal:", nrow(discordantes), "\n")
+
+# Distribución por subtipo PAM50
+tabla_disc <- table(discordantes$SSP.PAM50)
+print(tabla_disc)
+
+# Visualización
+disc_df <- as.data.frame(tabla_disc)
+colnames(disc_df) <- c("PAM50", "n")
+
+ggplot(disc_df, aes(x = reorder(PAM50, -n), y = n, fill = PAM50)) +
+  geom_col(show.legend = FALSE) +
+  geom_text(aes(label = n), vjust = -0.5, size = 4) +
+  theme_minimal() +
+  labs(
+    title = "Muestras TNBC por IHC pero no Basal por PAM50",
+    subtitle = "Clasificación PAM50 SSP de las muestras discordantes",
+    x = "Subtipo PAM50",
+    y = "N muestras"
+  )
+```
+

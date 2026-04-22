@@ -18,23 +18,24 @@ meta <- readRDS("data/processed/meta_for_limma.rds")
 ```
 
 ```{r definir-grupos, message=FALSE, warning=FALSE}
-# Crear variable de grupo
-meta$group_DE <- ifelse(meta$ClinGroup == "TNBC", "TNBC", "REST")
+# Clasificación por PAM50 SSP (Staaf et al 2022, recomendado para SCAN-B)
+meta$group_DE <- ifelse(meta$SSP.PAM50 == "Basal", "Basal", "nonBasal")
+meta$group_DE[is.na(meta$SSP.PAM50)] <- NA
 
-# Si ClinGroup es NA, group_DE también debe ser NA
-meta$group_DE[is.na(meta$ClinGroup)] <- NA
+# Verificar solapamiento con clasificación IHC
+cat("Solapamiento IHC (ClinGroup) vs PAM50 (SSP):\n")
+print(table(IHC = meta$ClinGroup, PAM50 = meta$SSP.PAM50, useNA = "ifany"))
 
-# Ver cuántos NA hay
+# Distribución del grupo principal
 table(meta$group_DE, useNA = "ifany")
 
 # Quedarnos solo con muestras con grupo definido
 keep_samples <- !is.na(meta$group_DE)
-
 meta_de <- meta[keep_samples, , drop = FALSE]
 expr_de  <- expr[, keep_samples, drop = FALSE]
 
 # Convertir a factor
-meta_de$group_DE <- factor(meta_de$group_DE, levels = c("REST", "TNBC"))
+meta_de$group_DE <- factor(meta_de$group_DE, levels = c("nonBasal", "Basal"))
 ```
 
 ```{r batch, message=FALSE, warning=FALSE}
@@ -50,7 +51,32 @@ print(table(meta_de$batch, meta_de$group_DE))
 
 # 3. Tamano por nivel de batch. Descartar niveles muy pequenos
 print(sort(table(meta_de$batch)))
+
+# 4. Chequeo formal de colinealidad batch x grupo
+cross <- table(meta_de$batch, meta_de$group_DE)
+batches_monocolor <- rownames(cross)[rowSums(cross > 0) == 1]
+
+# Excluir batches monocolor (1 muestra, no separable)
+if (length(batches_monocolor) > 0) {
+  meta_de <- meta_de[!meta_de$batch %in% batches_monocolor, , drop = FALSE]
+  expr_de  <- expr_de[, meta_de$GEX.assay, drop = FALSE]
+  meta_de$batch <- droplevels(meta_de$batch)
+  cat("Muestras excluidas por batch monocolor:",
+      paste(batches_monocolor, collapse = ", "), "\n")
+}
+
+# 5. Chequeo adicional: rango de la matriz de diseño
+design_check <- model.matrix(~ 0 + group_DE + batch, data = meta_de)
+if (qr(design_check)$rank < ncol(design_check)) {
+  stop(
+    "La matriz de diseno no tiene rango completo (",
+    qr(design_check)$rank, " de ", ncol(design_check),
+    "). Hay colinealidad entre group_DE y batch."
+  )
+}
 ```
+
+Si el knit pasa sin `stop()`, el diseño es estimable. ¿Algún error?
 
 ```{r modelo-limma, message=FALSE, warning=FALSE}
 # Crear batch
@@ -65,9 +91,9 @@ meta_de$batch <- as.factor(meta_de$batch)
 design <- model.matrix(~ 0 + group_DE + batch, data = meta_de)
 colnames(design) <- make.names(colnames(design))
 
-# Contraste TNBC vs REST
+# Contraste Basal vs Non Basal
 contrast_matrix <- makeContrasts(
-  TNBC_vs_REST = group_DETNBC - group_DEREST,
+  Basal_vs_nonBasal = group_DEBasal - group_DEnonBasal,
   levels = design
 )
 
@@ -83,16 +109,13 @@ plotSA(fit, main = "Mean-variance trend")
 En principio, no usar ni voom ni arrayweights, al no observarse heteroscedasticidad significativa.
 
 ```{r resultados-DE, message=FALSE, warning=FALSE}
-results <- topTreat(fit, coef = "TNBC_vs_REST", number = Inf, sort.by = "P")
+results <- topTreat(fit, coef = "Basal_vs_nonBasal", number = Inf, sort.by = "P")
 
-# Añadir columna de estado DE (una sola vez, reutilizada en todos los análisis)
 results$DE_status <- "Not significant"
-results$DE_status[results$adj.P.Val < 0.05 & results$logFC >  1] <- "Up in TNBC"
-results$DE_status[results$adj.P.Val < 0.05 & results$logFC < -1] <- "Down in TNBC"
+results$DE_status[results$adj.P.Val < 0.05 & results$logFC >  1] <- "Up in Basal"
+results$DE_status[results$adj.P.Val < 0.05 & results$logFC < -1] <- "Down in Basal"
 
 table(results$DE_status)
-
-# Ver primeras filas
 head(results)
 ```
 
@@ -106,8 +129,8 @@ nrow(sig_genes)
 
 up_genes   <- sig_genes[sig_genes$logFC > 0, ]
 down_genes <- sig_genes[sig_genes$logFC < 0, ]
-cat("Up en TNBC:",   nrow(up_genes),   "\n")
-cat("Down en TNBC:", nrow(down_genes), "\n")
+cat("Up en Basal:",   nrow(up_genes),   "\n")
+cat("Down en Basal:", nrow(down_genes), "\n")
 ```
 
 ```{r volcano-plot, message=FALSE, warning=FALSE}
@@ -115,14 +138,14 @@ volcano_df      <- results
 volcano_df$gene <- rownames(volcano_df)
 
 volcano_df$DE_status <- "Not significant"
-volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC >  lfc_cutoff] <- "Up in TNBC"
-volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC < -lfc_cutoff] <- "Down in TNBC"
+volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC >  lfc_cutoff] <- "Up in Basal"
+volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC < -lfc_cutoff] <- "Down in Basal"
 
 volcano_plot <- ggplot(volcano_df, aes(x = logFC, y = -log10(adj.P.Val), color = DE_status)) +
   geom_point(alpha = 0.7, size = 1.2) +
   theme_minimal() +
   labs(
-    title = "Volcano plot: TNBC vs REST",
+    title = "Volcano plot: Basal vs nonBasal (PAM50 SSP)",
     x     = "log2 Fold Change",
     y     = "-log10(adj.P.Val)",
     color = ""
@@ -177,7 +200,7 @@ p <- ggplot(boxplot_df, aes(x = group_DE, y = expression, fill = group_DE)) +
   geom_jitter(width = 0.15, size = 0.8, alpha = 0.5) +
   facet_wrap(~ gene, scales = "free_y") +
   theme_minimal() +
-  labs(title = "Top genes: TNBC vs REST", x = "", y = "log2(FPKM + 1)")
+  labs(title = "Top genes: Basal vs nonBasal (PAM50 SSP)", x = "", y = "log2(FPKM + 1)")
 
 print(p)
 ```
@@ -186,35 +209,47 @@ print(p)
 library(clusterProfiler)
 library(org.Hs.eg.db)
 library(enrichplot)
+library(msigdbr)
+library(fgsea)
 
-# Vector ordenado con TODOS los genes testados
-# Estadistico recomendado: signo del logFC * -log10(P.Value). Captura como 0 p.values muy pequeños
+# Estadístico: t de limma (captura dirección y magnitud)
 gene_stat <- results$t
-names(gene_stat) <- sub("\\..*", "", rownames(results))  # quitar version Ensembl
+names(gene_stat) <- sub("\\..*", "", rownames(results))
 gene_stat <- sort(gene_stat, decreasing = TRUE)
 gene_stat <- gene_stat[!duplicated(names(gene_stat))]
+gene_stat <- gene_stat[!is.na(names(gene_stat))]
+gene_stat <- gene_stat[names(gene_stat) != ""]
+gene_stat <- gene_stat[is.finite(gene_stat)]
 
-set.seed(123)  # gseGO es estocastico
-gsea_bp <- gseGO(
-  geneList      = gene_stat,
-  OrgDb         = org.Hs.eg.db,
-  keyType       = "ENSEMBL",
-  ont           = "BP",
-  minGSSize     = 15,
-  maxGSSize     = 500,
-  pAdjustMethod = "BH",
-  pvalueCutoff  = 0.05,
-  eps = 0,                  # Evita p.valores igual a cero
-  verbose       = FALSE
+# Gene sets GO:BP desde msigdbr (evita el bug interno de gseGO)
+go_bp <- msigdbr(species = "Homo sapiens", category = "C5", subcategory = "GO:BP") |>
+  dplyr::select(gs_name, ensembl_gene) |>
+  dplyr::filter(!is.na(ensembl_gene))
+
+go_bp_list <- split(go_bp$ensembl_gene, go_bp$gs_name)
+
+# GSEA con fgsea directamente
+set.seed(123)
+gsea_bp_res <- fgsea(
+  pathways    = go_bp_list,
+  stats       = gene_stat,
+  minSize     = 15,
+  maxSize     = 500,
+  eps         = 0,
+  nPermSimple = 1000
 )
 
-dotplot(gsea_bp, showCategory = 15, split = ".sign") + facet_grid(. ~ .sign)
-ridgeplot(gsea_bp, showCategory = 15)
-
+# Top resultados
+gsea_bp_res[order(pval)][1:15, .(pathway, NES, pval, padj, size)]
 ```
+
 ```{r hallmarks, message=FALSE, warning=FALSE}
 library(msigdbr)
 library(fgsea)
+
+# Descargar gene sets Hallmark con IDs Ensembl
+hallmark <- msigdbr(species = "Homo sapiens", category = "H") |>
+  dplyr::select(gs_name, ensembl_gene)
 
 # Convertir hallmark a lista nombrada (formato que fgsea necesita)
 hallmark_list <- split(hallmark$ensembl_gene, hallmark$gs_name)
@@ -237,6 +272,15 @@ nrow(fgsea_res)
 # Ver los top 10 sin filtrar
 fgsea_res[order(abs(NES),decreasing = TRUE)][1:10, .(pathway, NES, pval, padj, size)]
 ```
+
+```{r guardar-resultados, message=FALSE, warning=FALSE}
+# Guardar resultados PAM50 para el análisis de sensibilidad
+saveRDS(results,   "data/processed/results_PAM50.rds")
+saveRDS(sig_genes, "data/processed/sig_genes_PAM50.rds")
+saveRDS(gene_stat, "data/processed/gene_stat_PAM50.rds")
+cat("Objetos guardados en data/processed/\n")
+```
+
 
 
 
