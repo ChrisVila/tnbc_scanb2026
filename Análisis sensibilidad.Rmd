@@ -23,6 +23,24 @@ cat("Genes DE PAM50 — Up in Basal:",   sum(sig_genes_pam50$logFC > 0), "\n")
 cat("Genes DE PAM50 — Down in Basal:", sum(sig_genes_pam50$logFC < 0), "\n")
 ```
 
+```{r anotacion-pam50, message=FALSE, warning=FALSE}
+library(org.Hs.eg.db)
+
+results_pam50$symbol <- mapIds(
+  org.Hs.eg.db,
+  keys      = rownames(results_pam50),
+  column    = "SYMBOL",
+  keytype   = "ENSEMBL",
+  multiVals = "first"
+)
+results_pam50$label <- ifelse(is.na(results_pam50$symbol),
+                               rownames(results_pam50),
+                               results_pam50$symbol)
+
+sig_genes_pam50$symbol <- results_pam50[rownames(sig_genes_pam50), "symbol"]
+sig_genes_pam50$label  <- results_pam50[rownames(sig_genes_pam50), "label"]
+```
+
 
 ```{r de-ihc, message=FALSE, warning=FALSE}
 # Clasificación por IHC (ClinGroup)
@@ -43,6 +61,27 @@ meta_de_ihc$batch <- interaction(
   meta_de_ihc$LibraryProtocol,
   drop = TRUE
 )
+
+# Chequeo de colinealidad batch-grupo (mismo control que en Análisis GEA.Rmd)
+cross_ihc <- table(meta_de_ihc$batch, meta_de_ihc$group_DE)
+batches_monocolor_ihc <- rownames(cross_ihc)[rowSums(cross_ihc > 0) == 1]
+
+if (length(batches_monocolor_ihc) > 0) {
+  meta_de_ihc <- meta_de_ihc[!meta_de_ihc$batch %in% batches_monocolor_ihc, , drop = FALSE]
+  expr_de_ihc  <- expr_de_ihc[, meta_de_ihc$GEX.assay, drop = FALSE]
+  meta_de_ihc$batch <- droplevels(meta_de_ihc$batch)
+  cat("Muestras excluidas por batch monocolor:",
+      paste(batches_monocolor_ihc, collapse = ", "), "\n")
+}
+
+design_check_ihc <- model.matrix(~ 0 + group_DE + batch, data = meta_de_ihc)
+if (qr(design_check_ihc)$rank < ncol(design_check_ihc)) {
+  stop(
+    "La matriz de diseño no tiene rango completo (",
+    qr(design_check_ihc)$rank, " de ", ncol(design_check_ihc),
+    "). Hay colinealidad entre group_DE y batch."
+  )
+}
 
 # Modelo
 design_ihc <- model.matrix(~ 0 + group_DE + batch, data = meta_de_ihc)
@@ -67,6 +106,20 @@ sig_genes_ihc <- results_ihc[results_ihc$adj.P.Val < 0.05 & abs(results_ihc$logF
 
 cat("Genes DE IHC — Up in TNBC:",   sum(sig_genes_ihc$logFC > 0), "\n")
 cat("Genes DE IHC — Down in TNBC:", sum(sig_genes_ihc$logFC < 0), "\n")
+
+results_ihc$symbol <- mapIds(
+  org.Hs.eg.db,
+  keys      = rownames(results_ihc),
+  column    = "SYMBOL",
+  keytype   = "ENSEMBL",
+  multiVals = "first"
+)
+results_ihc$label <- ifelse(is.na(results_ihc$symbol),
+                             rownames(results_ihc),
+                             results_ihc$symbol)
+
+sig_genes_ihc$symbol <- results_ihc[rownames(sig_genes_ihc), "symbol"]
+sig_genes_ihc$label  <- results_ihc[rownames(sig_genes_ihc), "label"]
 ```
 
 
@@ -132,28 +185,29 @@ top_ihc   <- head(sig_genes_ihc[order(sig_genes_ihc$adj.P.Val), ],   20)
 
 # Tabla PAM50
 kable(
-  top_pam50[, c("logFC", "adj.P.Val", "DE_status")],
+  top_pam50[, c("symbol", "logFC", "adj.P.Val", "DE_status")],
   digits  = 3,
   caption = "Top 20 genes DE — PAM50 SSP (Basal vs nonBasal)"
 )
 
 # Tabla IHC
 kable(
-  top_ihc[, c("logFC", "adj.P.Val", "DE_status")],
+  top_ihc[, c("symbol", "logFC", "adj.P.Val", "DE_status")],
   digits  = 3,
   caption = "Top 20 genes DE — IHC (TNBC vs REST)"
 )
 
-# Qué genes del top 20 PAM50 están también en el top 20 IHC
+# Genes compartidos en el top 20 de ambas definiciones (con símbolo HUGO)
+genes_comunes_top20 <- intersect(rownames(top_pam50), rownames(top_ihc))
 cat("\nGenes en el top 20 de ambas definiciones:\n")
-print(intersect(rownames(top_pam50), rownames(top_ihc)))
+print(results_pam50[genes_comunes_top20, "label"])
 ```
 
 ```{r discordantes, message=FALSE, warning=FALSE}
 # Muestras discordantes: TNBC por IHC pero no Basal por PAM50
 discordantes <- meta[
   !is.na(meta$ClinGroup) & !is.na(meta$SSP.PAM50) &
-  meta$ClinGroup == "TNBC" & meta$SSP.PAM50 != "Basal", 
+  meta$ClinGroup == "TNBC" & meta$SSP.PAM50 != "Basal",
 ]
 
 cat("Total muestras TNBC-no-Basal:", nrow(discordantes), "\n")
@@ -175,6 +229,34 @@ ggplot(disc_df, aes(x = reorder(PAM50, -n), y = n, fill = PAM50)) +
     subtitle = "Clasificación PAM50 SSP de las muestras discordantes",
     x = "Subtipo PAM50",
     y = "N muestras"
+  )
+```
+
+```{r discordantes-basal, message=FALSE, warning=FALSE}
+# Reverso: muestras Basal por PAM50 pero no TNBC por IHC
+discordantes_basal <- meta[
+  !is.na(meta$ClinGroup) & !is.na(meta$SSP.PAM50) &
+  meta$SSP.PAM50 == "Basal" & meta$ClinGroup != "TNBC",
+]
+
+cat("Total muestras Basal-no-TNBC:", nrow(discordantes_basal), "\n")
+
+# Distribución por subtipo IHC
+tabla_disc_basal <- table(discordantes_basal$ClinGroup)
+print(tabla_disc_basal)
+
+disc_basal_df <- as.data.frame(tabla_disc_basal)
+colnames(disc_basal_df) <- c("ClinGroup", "n")
+
+ggplot(disc_basal_df, aes(x = reorder(ClinGroup, -n), y = n, fill = ClinGroup)) +
+  geom_col(show.legend = FALSE) +
+  geom_text(aes(label = n), vjust = -0.5, size = 4) +
+  theme_minimal() +
+  labs(
+    title    = "Muestras Basal por PAM50 pero no TNBC por IHC",
+    subtitle = "Clasificación IHC (ClinGroup) de las muestras discordantes",
+    x        = "Subtipo IHC",
+    y        = "N muestras"
   )
 ```
 

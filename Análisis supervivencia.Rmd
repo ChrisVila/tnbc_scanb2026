@@ -1,0 +1,262 @@
+---
+title: "Análisis de supervivencia"
+output: html_document
+date: "2026-05-05"
+---
+
+```{r cargar-librerias, message=FALSE, warning=FALSE}
+library(survival)
+library(survminer)
+library(dplyr)
+library(ggplot2)
+
+expr           <- readRDS("data/processed/expr_for_limma.rds")
+meta           <- readRDS("data/processed/meta_for_limma.rds")
+sig_genes_pam50 <- readRDS("data/processed/sig_genes_PAM50.rds")
+
+# Grupo Basal vs nonBasal (mismo criterio que en Análisis GEA.Rmd)
+meta$group_DE <- ifelse(meta$SSP.PAM50 == "Basal", "Basal", "nonBasal")
+meta$group_DE[is.na(meta$SSP.PAM50)] <- NA
+meta$group_DE <- factor(meta$group_DE, levels = c("nonBasal", "Basal"))
+```
+
+## 1. Kaplan-Meier Basal vs nonBasal (sanity check)
+
+Endpoint primario: DRFi (distant recurrence-free interval), estándar en estudios de
+biomarcadores pronósticos en cáncer de mama y el utilizado en Staaf et al. 2022.
+KM truncado a 10 años para visualización.
+
+```{r km-basal, message=FALSE, warning=FALSE}
+meta_km <- meta[!is.na(meta$group_DE) &
+                !is.na(meta$DRFi_days) &
+                !is.na(meta$DRFi_event), ]
+
+surv_obj <- Surv(meta_km$DRFi_days, meta_km$DRFi_event)
+fit_km   <- survfit(surv_obj ~ group_DE, data = meta_km)
+
+cat("Mediana de seguimiento (días):",
+    median(meta_km$DRFi_days, na.rm = TRUE), "\n")
+
+ggsurvplot(
+  fit_km,
+  data       = meta_km,
+  pval       = TRUE,
+  risk.table = TRUE,
+  palette    = c("steelblue", "firebrick"),
+  xlim       = c(0, 365.25 * 10),
+  xlab       = "Días desde diagnóstico",
+  ylab       = "DRFi (probabilidad libre de recurrencia a distancia)",
+  title      = "Kaplan-Meier DRFi: Basal vs nonBasal (PAM50 SSP)",
+  legend.labs = c("nonBasal", "Basal")
+)
+```
+
+## 2. Score de la firma + KM por cuartiles
+
+Score construido como la media de z-scores (por gen, escalado entre muestras) de
+los top-50 genes up-en-Basal del DEA. Continuo en Cox; cuartiles solo para visualización KM.
+
+```{r score-firma, message=FALSE, warning=FALSE}
+# Top-50 genes up-en-Basal ordenados por significancia
+up_genes <- sig_genes_pam50[sig_genes_pam50$logFC > 0, ]
+up_genes <- up_genes[order(up_genes$adj.P.Val), ]
+top_up   <- rownames(up_genes)[1:min(50, nrow(up_genes))]
+
+# Verificar que todos están en la matriz de expresión
+top_up <- top_up[top_up %in% rownames(expr)]
+cat("Genes del score presentes en expr:", length(top_up), "\n")
+
+# Z-score por gen (centrado en la media de todas las muestras)
+z <- t(scale(t(expr[top_up, ])))
+
+# Score = media de z-scores por muestra
+score_vec <- colMeans(z, na.rm = TRUE)
+
+# Unir al meta por GEX.assay
+meta$score <- score_vec[match(meta$GEX.assay, names(score_vec))]
+
+# Cuartiles solo para visualización KM
+meta$score_q <- cut(
+  meta$score,
+  breaks         = quantile(meta$score, probs = 0:4 / 4, na.rm = TRUE),
+  include.lowest = TRUE,
+  labels         = c("Q1", "Q2", "Q3", "Q4")
+)
+
+cat("Distribución del score por cuartil:\n")
+print(table(meta$score_q, useNA = "ifany"))
+```
+
+```{r km-cuartiles, message=FALSE, warning=FALSE}
+meta_kq <- meta[!is.na(meta$score_q) &
+                !is.na(meta$DRFi_days) &
+                !is.na(meta$DRFi_event), ]
+
+fit_kq <- survfit(Surv(DRFi_days, DRFi_event) ~ score_q, data = meta_kq)
+
+ggsurvplot(
+  fit_kq,
+  data        = meta_kq,
+  pval        = TRUE,
+  risk.table  = TRUE,
+  palette     = c("#2166ac", "#74add1", "#f46d43", "#d73027"),
+  xlim        = c(0, 365.25 * 10),
+  xlab        = "Días desde diagnóstico",
+  ylab        = "DRFi",
+  title       = "KM DRFi por cuartil del score Basal (top-50 genes up)",
+  legend.labs = c("Q1 (bajo)", "Q2", "Q3", "Q4 (alto)")
+)
+```
+
+## 3. Cox univariante y multivariante
+
+Plan pre-especificado (no se modifica tras ver resultados):
+
+- **Endpoint primario:** DRFi
+- **Score:** continuo
+- **Covariables:** Age, NHG (factor), log(Size.mm + 1), LN (N0 vs N+), chemo
+- **NAs:** complete-case; si pérdida > 10%, añadir sensibilidad con imputación múltiple (mice)
+
+```{r preparar-covariables, message=FALSE, warning=FALSE}
+# Age: extraer el valor numérico central de la cadena "35(31-35)"
+age_col  <- "Age (5-year range, e.g., 35(31-35), 40(36-40), 45(41-45) etc.)"
+meta$Age <- as.numeric(sub("\\(.*", "", meta[[age_col]]))
+
+# chemo: binaria — cualquier régimen que incluya quimioterapia
+meta$chemo <- ifelse(
+  meta$TreatGroup %in% c("Chemo", "ChemoEndo", "ImmuChemo", "ImmuChemoEndo"),
+  "Yes", "No"
+)
+meta$chemo[is.na(meta$TreatGroup)] <- NA
+meta$chemo <- factor(meta$chemo, levels = c("No", "Yes"))
+
+meta$LN_bin  <- ifelse(meta$LN == 0, "N0", "Np")
+meta$LN_bin  <- factor(meta$LN_bin, levels = c("N0", "Np"))
+meta$logSize <- log(meta$Size.mm + 1)
+meta$NHG     <- factor(meta$NHG)
+
+covs <- c("score", "Age", "NHG", "logSize", "LN_bin", "chemo")
+
+meta_cox <- meta[complete.cases(meta[, c("DRFi_days", "DRFi_event", covs)]), ]
+
+n_inicial     <- nrow(meta)
+n_completo    <- nrow(meta_cox)
+pct_perdida   <- round((n_inicial - n_completo) / n_inicial * 100, 1)
+
+cat("N inicial:          ", n_inicial,   "\n")
+cat("N tras complete-case:", n_completo, "\n")
+cat("% pérdida:          ", pct_perdida, "%\n")
+
+if (pct_perdida > 10) {
+  warning("Pérdida > 10%. Se recomienda añadir sensibilidad con imputación múltiple (mice).")
+}
+```
+
+### 3a. DRFi — endpoint primario
+
+```{r cox-drfi, message=FALSE, warning=FALSE}
+cox_uni_drfi <- coxph(
+  Surv(DRFi_days, DRFi_event) ~ score,
+  data = meta_cox
+)
+cat("=== Cox univariante DRFi ===\n")
+print(summary(cox_uni_drfi)$conf.int)
+
+cox_multi_drfi <- coxph(
+  Surv(DRFi_days, DRFi_event) ~ score + Age + NHG + logSize + LN_bin + chemo,
+  data = meta_cox
+)
+cat("\n=== Cox multivariante DRFi ===\n")
+print(summary(cox_multi_drfi))
+```
+
+```{r forest-drfi, message=FALSE, warning=FALSE}
+ggforest(cox_multi_drfi, data = meta_cox,
+         main = "Forest plot Cox multivariante — DRFi (endpoint primario)")
+```
+
+```{r zph-drfi, message=FALSE, warning=FALSE}
+# Verificación del supuesto de riesgos proporcionales
+zph_drfi <- cox.zph(cox_multi_drfi)
+print(zph_drfi)
+plot(zph_drfi)
+```
+
+### 3b. OS — endpoint secundario
+
+```{r cox-os, message=FALSE, warning=FALSE}
+meta_cox_os <- meta[complete.cases(meta[, c("OS_days", "OS_event", covs)]), ]
+cat("N tras complete-case (OS):", nrow(meta_cox_os), "\n")
+
+cox_uni_os <- coxph(
+  Surv(OS_days, OS_event) ~ score,
+  data = meta_cox_os
+)
+cat("=== Cox univariante OS ===\n")
+print(summary(cox_uni_os)$conf.int)
+
+cox_multi_os <- coxph(
+  Surv(OS_days, OS_event) ~ score + Age + NHG + logSize + LN_bin + chemo,
+  data = meta_cox_os
+)
+cat("\n=== Cox multivariante OS ===\n")
+print(summary(cox_multi_os))
+
+ggforest(cox_multi_os, data = meta_cox_os,
+         main = "Forest plot Cox multivariante — OS (sensibilidad)")
+
+zph_os <- cox.zph(cox_multi_os)
+print(zph_os)
+plot(zph_os)
+```
+
+### 3c. BCFi — endpoint secundario
+
+```{r cox-bcfi, message=FALSE, warning=FALSE}
+meta_cox_bcfi <- meta[complete.cases(meta[, c("BCFi_days", "BCFi_event", covs)]), ]
+cat("N tras complete-case (BCFi):", nrow(meta_cox_bcfi), "\n")
+
+cox_uni_bcfi <- coxph(
+  Surv(BCFi_days, BCFi_event) ~ score,
+  data = meta_cox_bcfi
+)
+cat("=== Cox univariante BCFi ===\n")
+print(summary(cox_uni_bcfi)$conf.int)
+
+cox_multi_bcfi <- coxph(
+  Surv(BCFi_days, BCFi_event) ~ score + Age + NHG + logSize + LN_bin + chemo,
+  data = meta_cox_bcfi
+)
+cat("\n=== Cox multivariante BCFi ===\n")
+print(summary(cox_multi_bcfi))
+
+ggforest(cox_multi_bcfi, data = meta_cox_bcfi,
+         main = "Forest plot Cox multivariante — BCFi (sensibilidad)")
+
+zph_bcfi <- cox.zph(cox_multi_bcfi)
+print(zph_bcfi)
+plot(zph_bcfi)
+```
+
+## 4. Sensibilidad con imputación múltiple (si pérdida > 10%)
+
+Este bloque solo se ejecuta si la pérdida por complete-case supera el 10%.
+
+```{r mice-sensibilidad, message=FALSE, warning=FALSE, eval=(pct_perdida > 10)}
+library(mice)
+
+vars_imp <- c("DRFi_days", "DRFi_event", covs)
+meta_imp_input <- meta[!is.na(meta$DRFi_days) & !is.na(meta$DRFi_event),
+                        vars_imp, drop = FALSE]
+
+set.seed(123)
+imp <- mice(meta_imp_input, m = 20, method = "pmm", printFlag = FALSE)
+
+cox_imp_list <- with(imp,
+  coxph(Surv(DRFi_days, DRFi_event) ~ score + Age + NHG + logSize + LN_bin + chemo)
+)
+cox_pooled <- pool(cox_imp_list)
+
+cat("=== Cox multivariante DRFi — imputación múltiple (m=20) ===\n")
+print(summary(cox_pooled))
+```

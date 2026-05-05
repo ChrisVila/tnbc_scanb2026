@@ -76,7 +76,6 @@ if (qr(design_check)$rank < ncol(design_check)) {
 }
 ```
 
-Si el knit pasa sin `stop()`, el diseño es estimable. ¿Algún error?
 
 ```{r modelo-limma, message=FALSE, warning=FALSE}
 # Crear batch
@@ -119,7 +118,26 @@ table(results$DE_status)
 head(results)
 ```
 
+```{r anotacion-genes, message=FALSE, warning=FALSE}
+library(org.Hs.eg.db)
+
+results$symbol <- mapIds(
+  org.Hs.eg.db,
+  keys      = rownames(results),
+  column    = "SYMBOL",
+  keytype   = "ENSEMBL",
+  multiVals = "first"
+)
+
+# Fallback: si no hay symbol, usar Ensembl ID
+results$label <- ifelse(is.na(results$symbol),
+                        rownames(results),
+                        results$symbol)
+```
+
 ```{r genes-significativos, message=FALSE, warning=FALSE}
+library(knitr)
+
 # Filtro combinado: significancia + magnitud de efecto
 lfc_cutoff <- 1  # |log2FC| > 1 equivale a fold change > 2x
 sig_genes  <- results[results$adj.P.Val < 0.05 & abs(results$logFC) > lfc_cutoff, ]
@@ -131,18 +149,35 @@ up_genes   <- sig_genes[sig_genes$logFC > 0, ]
 down_genes <- sig_genes[sig_genes$logFC < 0, ]
 cat("Up en Basal:",   nrow(up_genes),   "\n")
 cat("Down en Basal:", nrow(down_genes), "\n")
+
+# Tabla top-20 con símbolo HUGO
+kable(
+  head(sig_genes[, c("symbol", "logFC", "adj.P.Val", "DE_status")], 20),
+  digits  = 3,
+  caption = "Top 20 genes significativos — Basal vs nonBasal (PAM50 SSP)"
+)
 ```
 
 ```{r volcano-plot, message=FALSE, warning=FALSE}
-volcano_df      <- results
-volcano_df$gene <- rownames(volcano_df)
-
+volcano_df           <- results
+volcano_df$gene      <- rownames(volcano_df)
 volcano_df$DE_status <- "Not significant"
 volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC >  lfc_cutoff] <- "Up in Basal"
 volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC < -lfc_cutoff] <- "Down in Basal"
 
+# Top 15 genes significativos para etiquetar (por p-valor ajustado)
+top_labels <- volcano_df[volcano_df$DE_status != "Not significant", ]
+top_labels <- head(top_labels[order(top_labels$adj.P.Val), ], 15)
+
 volcano_plot <- ggplot(volcano_df, aes(x = logFC, y = -log10(adj.P.Val), color = DE_status)) +
   geom_point(alpha = 0.7, size = 1.2) +
+  geom_text_repel(
+    data        = top_labels,
+    aes(label   = label),
+    size        = 3,
+    max.overlaps = 20,
+    show.legend = FALSE
+  ) +
   theme_minimal() +
   labs(
     title = "Volcano plot: Basal vs nonBasal (PAM50 SSP)",
@@ -177,6 +212,7 @@ pheatmap(
   expr_top,
   scale              = "row",
   annotation_col     = annotation_col,
+  labels_row         = results[rownames(expr_top), "label"],
   show_rownames      = TRUE,
   show_colnames      = FALSE,
   clustering_method  = "complete",
@@ -186,19 +222,20 @@ pheatmap(
 
 ```{r boxplot-top-genes, message=FALSE, warning=FALSE}
 # Top 6 genes más significativos (de sig_genes)
-top_box_genes <- rownames(results)[1:min(6, nrow(sig_genes))]
+top_box_genes  <- rownames(results)[1:min(6, nrow(sig_genes))]
+top_box_labels <- results[top_box_genes, "label"]
 
 # Construir data.frame largo para ggplot
 boxplot_df <- data.frame(
   expression = as.vector(t(expr_de[top_box_genes, ])),
-  gene       = rep(top_box_genes, each = ncol(expr_de)),
+  label      = rep(top_box_labels, each = ncol(expr_de)),
   group_DE   = rep(meta_de$group_DE, times = length(top_box_genes))
 )
 
 p <- ggplot(boxplot_df, aes(x = group_DE, y = expression, fill = group_DE)) +
   geom_boxplot(outlier.shape = NA, alpha = 0.7) +
   geom_jitter(width = 0.15, size = 0.8, alpha = 0.5) +
-  facet_wrap(~ gene, scales = "free_y") +
+  facet_wrap(~ label, scales = "free_y") +
   theme_minimal() +
   labs(title = "Top genes: Basal vs nonBasal (PAM50 SSP)", x = "", y = "log2(FPKM + 1)")
 
@@ -221,26 +258,24 @@ gene_stat <- gene_stat[!is.na(names(gene_stat))]
 gene_stat <- gene_stat[names(gene_stat) != ""]
 gene_stat <- gene_stat[is.finite(gene_stat)]
 
-# Gene sets GO:BP desde msigdbr (evita el bug interno de gseGO)
-go_bp <- msigdbr(species = "Homo sapiens", category = "C5", subcategory = "GO:BP") |>
-  dplyr::select(gs_name, ensembl_gene) |>
-  dplyr::filter(!is.na(ensembl_gene))
-
-go_bp_list <- split(go_bp$ensembl_gene, go_bp$gs_name)
-
-# GSEA con fgsea directamente
+# GSEA GO:BP con gseGO (keyType ENSEMBL, nPermSimple = 10000)
 set.seed(123)
-gsea_bp_res <- fgsea(
-  pathways    = go_bp_list,
-  stats       = gene_stat,
-  minSize     = 15,
-  maxSize     = 500,
-  eps         = 0,
-  nPermSimple = 1000
+gsea_bp <- gseGO(
+  geneList      = gene_stat,
+  OrgDb         = org.Hs.eg.db,
+  keyType       = "ENSEMBL",
+  ont           = "BP",
+  minGSSize     = 15,
+  maxGSSize     = 500,
+  pAdjustMethod = "BH",
+  pvalueCutoff  = 0.05,
+  eps           = 0,
+  nPermSimple   = 10000,
+  verbose       = FALSE
 )
 
-# Top resultados
-gsea_bp_res[order(pval)][1:15, .(pathway, NES, pval, padj, size)]
+dotplot(gsea_bp, showCategory = 15, split = ".sign") + facet_grid(. ~ .sign)
+ridgeplot(gsea_bp, showCategory = 15)
 ```
 
 ```{r hallmarks, message=FALSE, warning=FALSE}
@@ -271,6 +306,45 @@ nrow(fgsea_res)
 
 # Ver los top 10 sin filtrar
 fgsea_res[order(abs(NES),decreasing = TRUE)][1:10, .(pathway, NES, pval, padj, size)]
+```
+
+```{r verificacion-hipotesis, message=FALSE, warning=FALSE}
+# Hipótesis del README: proliferación (MYC, E2F), EMT, evasión inmune
+# Patrones diseñados para casar con Hallmarks (guiones bajos, mayúsculas)
+# y con GO:BP (espacios, minúsculas) usando stems sin guiones bajos
+patrones_hipotesis <- c(
+  proliferacion = "MYC|E2F|G2M|mitot|proliferat|cell.cycle",
+  emt           = "mesenchymal",
+  inmune        = "interferon|inflammat|cytokine|\\bTNF\\b|\\bIL6\\b|\\bJAK\\b|immune"
+)
+
+# Para objetos gseaResult de gseGO (gsea_bp)
+verificar_gsea <- function(gsea_obj, patron, nombre) {
+  df <- gsea_obj@result
+  matches <- df[grepl(patron, df$Description, ignore.case = TRUE), ]
+  cat("\n===", nombre, "===\n")
+  if (nrow(matches) == 0) {
+    cat("No hay rutas que coincidan con el patrón.\n")
+  } else {
+    print(matches[order(matches$p.adjust), c("Description", "NES", "p.adjust", "setSize")])
+  }
+}
+
+# Para data.table de fgsea (fgsea_res)
+verificar_fgsea <- function(result_dt, patron, nombre) {
+  matches <- result_dt[grepl(patron, result_dt$pathway, ignore.case = TRUE), ]
+  cat("\n===", nombre, "===\n")
+  if (nrow(matches) == 0) {
+    cat("No hay rutas que coincidan con el patrón.\n")
+  } else {
+    print(matches[order(matches$padj), .(pathway, NES, padj, size)])
+  }
+}
+
+for (nombre in names(patrones_hipotesis)) {
+  verificar_gsea( gsea_bp,   patrones_hipotesis[nombre], paste("GO:BP —",     nombre))
+  verificar_fgsea(fgsea_res, patrones_hipotesis[nombre], paste("Hallmarks —", nombre))
+}
 ```
 
 ```{r guardar-resultados, message=FALSE, warning=FALSE}
