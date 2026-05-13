@@ -359,7 +359,9 @@ write.table(sig_genes, "results/DEA_PAM50_significant.tsv",
 write.table(as.data.frame(gsea_bp@result),
             "results/GSEA_GO_BP_PAM50.tsv",
             sep = "\t", quote = FALSE, row.names = FALSE)
-write.table(as.data.frame(fgsea_res),
+fgsea_res_out <- as.data.frame(fgsea_res)
+fgsea_res_out$leadingEdge <- sapply(fgsea_res_out$leadingEdge, paste, collapse = "/")
+write.table(fgsea_res_out,
             "results/GSEA_Hallmarks_PAM50.tsv",
             sep = "\t", quote = FALSE, row.names = FALSE)
 
