@@ -13,6 +13,9 @@ library(dplyr)
 library(ggrepel)
 library(tidyr)
 
+dir.create("results", recursive = TRUE, showWarnings = FALSE)
+dir.create("figures", recursive = TRUE, showWarnings = FALSE)
+
 expr <- readRDS("data/processed/expr_for_limma.rds")
 meta <- readRDS("data/processed/meta_for_limma.rds")
 ```
@@ -348,11 +351,68 @@ for (nombre in names(patrones_hipotesis)) {
 ```
 
 ```{r guardar-resultados, message=FALSE, warning=FALSE}
-# Guardar resultados PAM50 para el análisis de sensibilidad
+# Objetos intermedios compartidos entre Rmds
 saveRDS(results,   "data/processed/results_PAM50.rds")
 saveRDS(sig_genes, "data/processed/sig_genes_PAM50.rds")
 saveRDS(gene_stat, "data/processed/gene_stat_PAM50.rds")
-cat("Objetos guardados en data/processed/\n")
+
+# Tablas TSV para la memoria
+write.table(results,   "results/DEA_PAM50_full.tsv",
+            sep = "\t", quote = FALSE, row.names = TRUE, col.names = NA)
+write.table(sig_genes, "results/DEA_PAM50_significant.tsv",
+            sep = "\t", quote = FALSE, row.names = TRUE, col.names = NA)
+write.table(as.data.frame(gsea_bp@result),
+            "results/GSEA_GO_BP_PAM50.tsv",
+            sep = "\t", quote = FALSE, row.names = FALSE)
+write.table(as.data.frame(fgsea_res),
+            "results/GSEA_Hallmarks_PAM50.tsv",
+            sep = "\t", quote = FALSE, row.names = FALSE)
+
+# Objeto GSEA para reanálisis sin recalcular
+saveRDS(gsea_bp, "results/gsea_bp_PAM50.rds")
+
+cat("Artefactos guardados en data/processed/, results/\n")
+```
+
+```{r guardar-figuras, message=FALSE, warning=FALSE}
+# Volcano plot (ggplot)
+ggsave("figures/volcano_PAM50.png", volcano_plot, width = 7, height = 5, dpi = 300)
+
+# Boxplot top genes (ggplot)
+ggsave("figures/boxplot_top6_PAM50.png", p, width = 9, height = 6, dpi = 300)
+
+# GSEA GO:BP dotplot y ridgeplot (ggplot)
+ggsave("figures/GSEA_GO_BP_dotplot.png",
+       dotplot(gsea_bp, showCategory = 15, split = ".sign") + facet_grid(. ~ .sign),
+       width = 9, height = 7, dpi = 300)
+ggsave("figures/GSEA_GO_BP_ridgeplot.png",
+       ridgeplot(gsea_bp, showCategory = 15),
+       width = 9, height = 8, dpi = 300)
+
+# Mean-variance trend (no ggplot)
+png("figures/mean_variance_trend.png", width = 1200, height = 900, res = 150)
+plotSA(fit, main = "Mean-variance trend")
+dev.off()
+
+# Heatmap (no ggplot)
+png("figures/heatmap_top25_PAM50.png", width = 1400, height = 1200, res = 150)
+pheatmap(
+  expr_top,
+  scale             = "row",
+  annotation_col    = annotation_col,
+  labels_row        = results[rownames(expr_top), "label"],
+  show_rownames     = TRUE,
+  show_colnames     = FALSE,
+  clustering_method = "complete",
+  main              = paste("Top", nrow(expr_top), "genes - Basal vs nonBasal")
+)
+dev.off()
+
+cat("Figuras guardadas en figures/\n")
+```
+
+```{r session-info}
+sessionInfo()
 ```
 
 

@@ -1,0 +1,22 @@
+# Datos crudos y procesados
+data/
+*.rds
+*.rda
+*.RData
+
+# Outputs del knit
+*.html
+*_files/
+*_cache/
+
+# R / RStudio
+.Rhistory
+.Rapp.history
+.Rproj.user/
+.Renviron
+
+# Sistema
+.DS_Store
+Thumbs.db
+*.pdf
+TESTEO.R

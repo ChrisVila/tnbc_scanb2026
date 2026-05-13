@@ -10,6 +10,9 @@ library(survminer)
 library(dplyr)
 library(ggplot2)
 
+dir.create("results", recursive = TRUE, showWarnings = FALSE)
+dir.create("figures", recursive = TRUE, showWarnings = FALSE)
+
 expr           <- readRDS("data/processed/expr_for_limma.rds")
 meta           <- readRDS("data/processed/meta_for_limma.rds")
 sig_genes_pam50 <- readRDS("data/processed/sig_genes_PAM50.rds")
@@ -259,4 +262,64 @@ cox_pooled <- pool(cox_imp_list)
 
 cat("=== Cox multivariante DRFi — imputación múltiple (m=20) ===\n")
 print(summary(cox_pooled))
+```
+
+```{r guardar-supervivencia, message=FALSE, warning=FALSE}
+# --- KM plots (ggsurvplot no es ggplot estándar) ---
+png("figures/KM_DRFi_Basal_vs_nonBasal.png", width = 1400, height = 1100, res = 150)
+print(ggsurvplot(fit_km, data = meta_km, pval = TRUE, risk.table = TRUE,
+                 palette = c("steelblue", "firebrick"),
+                 xlim = c(0, 365.25 * 10),
+                 xlab = "Días desde diagnóstico",
+                 ylab = "DRFi",
+                 title = "Kaplan-Meier DRFi: Basal vs nonBasal (PAM50 SSP)",
+                 legend.labs = c("nonBasal", "Basal")))
+dev.off()
+
+png("figures/KM_DRFi_cuartiles.png", width = 1400, height = 1100, res = 150)
+print(ggsurvplot(fit_kq, data = meta_kq, pval = TRUE, risk.table = TRUE,
+                 palette = c("#2166ac", "#74add1", "#f46d43", "#d73027"),
+                 xlim = c(0, 365.25 * 10),
+                 xlab = "Días desde diagnóstico", ylab = "DRFi",
+                 title = "KM DRFi por cuartil del score Basal (top-50 genes up)",
+                 legend.labs = c("Q1 (bajo)", "Q2", "Q3", "Q4 (alto)")))
+dev.off()
+
+# --- Forest plots ---
+png("figures/forest_DRFi.png", width = 1400, height = 700, res = 150)
+print(ggforest(cox_multi_drfi, data = meta_cox,
+               main = "Forest plot Cox multivariante — DRFi (endpoint primario)"))
+dev.off()
+
+png("figures/forest_OS.png", width = 1400, height = 700, res = 150)
+print(ggforest(cox_multi_os, data = meta_cox_os,
+               main = "Forest plot Cox multivariante — OS (sensibilidad)"))
+dev.off()
+
+png("figures/forest_BCFi.png", width = 1400, height = 700, res = 150)
+print(ggforest(cox_multi_bcfi, data = meta_cox_bcfi,
+               main = "Forest plot Cox multivariante — BCFi (sensibilidad)"))
+dev.off()
+
+# --- Tablas Cox (HR, IC 95%, p-valor) ---
+save_cox <- function(model, name) {
+  s  <- summary(model)
+  df <- cbind(
+    HR         = s$conf.int[, "exp(coef)"],
+    lower_95   = s$conf.int[, "lower .95"],
+    upper_95   = s$conf.int[, "upper .95"],
+    p          = s$coefficients[, "Pr(>|z|)"]
+  )
+  write.table(df, paste0("results/cox_", name, ".tsv"),
+              sep = "\t", quote = FALSE, col.names = NA)
+}
+save_cox(cox_multi_drfi,  "DRFi")
+save_cox(cox_multi_os,    "OS")
+save_cox(cox_multi_bcfi,  "BCFi")
+
+cat("Artefactos de supervivencia guardados en figures/ y results/\n")
+```
+
+```{r session-info}
+sessionInfo()
 ```

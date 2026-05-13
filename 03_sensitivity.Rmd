@@ -10,6 +10,9 @@ library(edgeR)
 library(ggplot2)
 library(dplyr)
 
+dir.create("results", recursive = TRUE, showWarnings = FALSE)
+dir.create("figures", recursive = TRUE, showWarnings = FALSE)
+
 # Datos crudos
 expr <- readRDS("data/processed/expr_for_limma.rds")
 meta <- readRDS("data/processed/meta_for_limma.rds")
@@ -140,13 +143,14 @@ cat("Solo en IHC:",  length(solo_ihc),   "\n")
 cat("Compartidos:",  length(compartidos), "\n")
 
 # Diagrama de Venn
-ggVennDiagram(
+venn_plot <- ggVennDiagram(
   list(PAM50 = genes_pam50, IHC = genes_ihc),
   label_alpha = 0
 ) +
   scale_fill_gradient(low = "white", high = "steelblue") +
   labs(title = "Solapamiento genes DE: PAM50 SSP vs IHC") +
   theme(legend.position = "none")
+print(venn_plot)
 ```
 
 ```{r correlacion-logfc, message=FALSE, warning=FALSE}
@@ -164,7 +168,7 @@ r <- cor(corr_df$logFC_PAM50, corr_df$logFC_IHC, method = "pearson")
 cat("Correlación de Pearson (logFC PAM50 vs IHC):", round(r, 3), "\n")
 
 # Scatter plot
-ggplot(corr_df, aes(x = logFC_PAM50, y = logFC_IHC)) +
+scatter_plot <- ggplot(corr_df, aes(x = logFC_PAM50, y = logFC_IHC)) +
   geom_point(alpha = 0.2, size = 0.8, color = "gray40") +
   geom_smooth(method = "lm", color = "firebrick", linewidth = 0.8) +
   annotate("text", x = -Inf, y = Inf, hjust = -0.2, vjust = 1.5,
@@ -175,6 +179,7 @@ ggplot(corr_df, aes(x = logFC_PAM50, y = logFC_IHC)) +
     x     = "logFC (Basal vs nonBasal)",
     y     = "logFC (TNBC vs REST)"
   )
+print(scatter_plot)
 ```
 ```{r tabla-comparativa, message=FALSE, warning=FALSE}
 library(knitr)
@@ -220,7 +225,7 @@ print(tabla_disc)
 disc_df <- as.data.frame(tabla_disc)
 colnames(disc_df) <- c("PAM50", "n")
 
-ggplot(disc_df, aes(x = reorder(PAM50, -n), y = n, fill = PAM50)) +
+disc_plot <- ggplot(disc_df, aes(x = reorder(PAM50, -n), y = n, fill = PAM50)) +
   geom_col(show.legend = FALSE) +
   geom_text(aes(label = n), vjust = -0.5, size = 4) +
   theme_minimal() +
@@ -230,6 +235,7 @@ ggplot(disc_df, aes(x = reorder(PAM50, -n), y = n, fill = PAM50)) +
     x = "Subtipo PAM50",
     y = "N muestras"
   )
+print(disc_plot)
 ```
 
 ```{r discordantes-basal, message=FALSE, warning=FALSE}
@@ -248,7 +254,7 @@ print(tabla_disc_basal)
 disc_basal_df <- as.data.frame(tabla_disc_basal)
 colnames(disc_basal_df) <- c("ClinGroup", "n")
 
-ggplot(disc_basal_df, aes(x = reorder(ClinGroup, -n), y = n, fill = ClinGroup)) +
+disc_basal_plot <- ggplot(disc_basal_df, aes(x = reorder(ClinGroup, -n), y = n, fill = ClinGroup)) +
   geom_col(show.legend = FALSE) +
   geom_text(aes(label = n), vjust = -0.5, size = 4) +
   theme_minimal() +
@@ -258,5 +264,26 @@ ggplot(disc_basal_df, aes(x = reorder(ClinGroup, -n), y = n, fill = ClinGroup)) 
     x        = "Subtipo IHC",
     y        = "N muestras"
   )
+print(disc_basal_plot)
+```
+
+```{r guardar-sensibilidad, message=FALSE, warning=FALSE}
+# Figuras
+ggsave("figures/venn_PAM50_vs_IHC.png",           venn_plot,       width = 6, height = 5, dpi = 300)
+ggsave("figures/scatter_logFC_PAM50_vs_IHC.png",  scatter_plot,    width = 6, height = 5, dpi = 300)
+ggsave("figures/discordantes_TNBC_no_Basal.png",  disc_plot,       width = 7, height = 5, dpi = 300)
+ggsave("figures/discordantes_Basal_no_TNBC.png",  disc_basal_plot, width = 7, height = 5, dpi = 300)
+
+# Tablas TSV
+write.table(top_pam50, "results/top20_PAM50.tsv",
+            sep = "\t", quote = FALSE, row.names = TRUE, col.names = NA)
+write.table(top_ihc,   "results/top20_IHC.tsv",
+            sep = "\t", quote = FALSE, row.names = TRUE, col.names = NA)
+
+cat("Artefactos de sensibilidad guardados en figures/ y results/\n")
+```
+
+```{r session-info}
+sessionInfo()
 ```
 

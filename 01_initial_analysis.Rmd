@@ -12,6 +12,9 @@ library(pheatmap)
 library(ggplot2)
 library(readxl)
 library(irlba)
+
+dir.create("results", recursive = TRUE, showWarnings = FALSE)
+dir.create("figures", recursive = TRUE, showWarnings = FALSE)
 ```
 
 
@@ -226,4 +229,8 @@ dir.create("data/processed", recursive = TRUE, showWarnings = FALSE)
 
 saveRDS(expr_log2, "data/processed/expr_for_limma.rds")
 saveRDS(meta,      "data/processed/meta_for_limma.rds")
+```
+
+```{r session-info}
+sessionInfo()
 ```
