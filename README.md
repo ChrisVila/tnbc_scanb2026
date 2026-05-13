@@ -50,9 +50,9 @@ características biológicas de agresividad.
 El trabajo será eminentemente computacional, siguiendo el flujo de trabajo estándar en bioinformática:
 - **Lenguaje de programación:** Uso de R y el ecosistema Bioconductor.
 - **Análisis Diferencial:** Se utilizará el paquete limma. Al trabajar con FPKM, aplicaremos una
-transformación logarítmica () y evaluaremos la necesidad de usar voom o pesos de calidad de array si se
+transformación logarítmica log2(FPKM + 1) y evaluaremos la necesidad de usar voom o pesos de calidad de array si se
 detecta heterocedasticidad.
-- **Visualización:** Generación de diagramas de volcan (volcano plots), mapas de calor (heatmaps) y
+- **Visualización:** Generación de volcano plots, mapas de calor (heatmaps) y
 diagramas de cajas para los genes top.
 - **Anotación:** Mapeo de identificadores de genes (Ensembl/Entrez) a símbolos oficiales de HUGO
 
@@ -60,7 +60,7 @@ diagramas de cajas para los genes top.
 - **Fase 1:** Revisión bibliográfica y descarga (1 mes): Estudio del estado del arte del TNBC y preparación
 del entorno de R.
 - **Fase 2:** Análisis Estadístico (1.5 meses): Ejecución de los modelos lineales con limma y obtención de
-la lista de genes significativos (p-valor ajustado < 0.05 y ).
+la lista de genes significativos (p-valor ajustado < 0.05 y |log2FC| > 1).
 - **Fase 3:** Análisis Funcional e Interpretación (1 mes): Ejecución de GSEA contra bases de datos como
 MSigDB (Hallmarks, GO) y redacción de resultados.
 - **Fase 4:** Redacción de la memoria (1 mes): Documentación de la metodología, resultados y
@@ -102,7 +102,7 @@ model.matrix(~ 0 + Subtipo + Batch).
 - **Resultado:** Al eliminar el ruido técnico, la firma del Triple Negativo (Basal) emergerá con mucha más
 fuerza y pureza, pero puede que no exista
 
-## 3. GSEA: de los genes a la biologíar real
+## 3. GSEA: de los genes a la biología real
 No queremos una lista de 500 genes que no dicen nada. Queremos entender el fenotipo.
 - **GSEA (Gene Set Enrichment Analysis):** A diferencia de los métodos de "sobre-representación"
 clásicos, el GSEA no necesita que cortemos la lista por un p-valor arbitrario. Analiza la lista completa de

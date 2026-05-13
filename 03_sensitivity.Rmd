@@ -13,6 +13,27 @@ library(dplyr)
 dir.create("results", recursive = TRUE, showWarnings = FALSE)
 dir.create("figures", recursive = TRUE, showWarnings = FALSE)
 
+# Función compartida con 02_DEA_GSEA.Rmd: monocolor, tamaño mínimo >= 5 y rango de diseño
+check_design <- function(meta_df, expr_mat, group_col = "group_DE") {
+  cross     <- table(meta_df$batch, meta_df[[group_col]])
+  monocolor <- rownames(cross)[rowSums(cross > 0) == 1]
+  if (length(monocolor) > 0) {
+    meta_df  <- meta_df[!meta_df$batch %in% monocolor, , drop = FALSE]
+    expr_mat <- expr_mat[, meta_df$GEX.assay, drop = FALSE]
+    meta_df$batch <- droplevels(meta_df$batch)
+    cat("Excluidos batches monocolor:", paste(monocolor, collapse = ", "), "\n")
+  }
+  sizes <- table(meta_df$batch)
+  if (any(sizes < 5)) {
+    stop("Niveles de batch con < 5 muestras: ",
+         paste(names(sizes)[sizes < 5], collapse = ", "))
+  }
+  form <- as.formula(paste0("~ 0 + ", group_col, " + batch"))
+  d <- model.matrix(form, data = meta_df)
+  if (qr(d)$rank < ncol(d)) stop("Matriz de diseno sin rango completo.")
+  list(meta = meta_df, expr = expr_mat)
+}
+
 # Datos crudos
 expr <- readRDS("data/processed/expr_for_limma.rds")
 meta <- readRDS("data/processed/meta_for_limma.rds")
@@ -65,26 +86,10 @@ meta_de_ihc$batch <- interaction(
   drop = TRUE
 )
 
-# Chequeo de colinealidad batch-grupo (mismo control que en Análisis GEA.Rmd)
-cross_ihc <- table(meta_de_ihc$batch, meta_de_ihc$group_DE)
-batches_monocolor_ihc <- rownames(cross_ihc)[rowSums(cross_ihc > 0) == 1]
-
-if (length(batches_monocolor_ihc) > 0) {
-  meta_de_ihc <- meta_de_ihc[!meta_de_ihc$batch %in% batches_monocolor_ihc, , drop = FALSE]
-  expr_de_ihc  <- expr_de_ihc[, meta_de_ihc$GEX.assay, drop = FALSE]
-  meta_de_ihc$batch <- droplevels(meta_de_ihc$batch)
-  cat("Muestras excluidas por batch monocolor:",
-      paste(batches_monocolor_ihc, collapse = ", "), "\n")
-}
-
-design_check_ihc <- model.matrix(~ 0 + group_DE + batch, data = meta_de_ihc)
-if (qr(design_check_ihc)$rank < ncol(design_check_ihc)) {
-  stop(
-    "La matriz de diseño no tiene rango completo (",
-    qr(design_check_ihc)$rank, " de ", ncol(design_check_ihc),
-    "). Hay colinealidad entre group_DE y batch."
-  )
-}
+# Chequeos automáticos: monocolor, tamaño mínimo y rango de diseño
+res         <- check_design(meta_de_ihc, expr_de_ihc)
+meta_de_ihc <- res$meta
+expr_de_ihc <- res$expr
 
 # Modelo
 design_ihc <- model.matrix(~ 0 + group_DE + batch, data = meta_de_ihc)

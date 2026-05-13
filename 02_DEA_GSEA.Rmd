@@ -42,6 +42,27 @@ meta_de$group_DE <- factor(meta_de$group_DE, levels = c("nonBasal", "Basal"))
 ```
 
 ```{r batch, message=FALSE, warning=FALSE}
+# Función reutilizable: monocolor, tamaño mínimo >= 5 y rango de diseño
+check_design <- function(meta_df, expr_mat, group_col = "group_DE") {
+  cross     <- table(meta_df$batch, meta_df[[group_col]])
+  monocolor <- rownames(cross)[rowSums(cross > 0) == 1]
+  if (length(monocolor) > 0) {
+    meta_df  <- meta_df[!meta_df$batch %in% monocolor, , drop = FALSE]
+    expr_mat <- expr_mat[, meta_df$GEX.assay, drop = FALSE]
+    meta_df$batch <- droplevels(meta_df$batch)
+    cat("Excluidos batches monocolor:", paste(monocolor, collapse = ", "), "\n")
+  }
+  sizes <- table(meta_df$batch)
+  if (any(sizes < 5)) {
+    stop("Niveles de batch con < 5 muestras: ",
+         paste(names(sizes)[sizes < 5], collapse = ", "))
+  }
+  form <- as.formula(paste0("~ 0 + ", group_col, " + batch"))
+  d <- model.matrix(form, data = meta_df)
+  if (qr(d)$rank < ncol(d)) stop("Matriz de diseno sin rango completo.")
+  list(meta = meta_df, expr = expr_mat)
+}
+
 # 1. Batch con drop = TRUE
 meta_de$batch <- interaction(
   meta_de$SequencerSerial,
@@ -49,46 +70,20 @@ meta_de$batch <- interaction(
   drop = TRUE
 )
 
-# 2. Cross-tab batch x grupo. Queremos ver casillas balanceadas, no ceros
+# 2. Cross-tab batch x grupo (diagnóstico)
 print(table(meta_de$batch, meta_de$group_DE))
 
-# 3. Tamano por nivel de batch. Descartar niveles muy pequenos
+# 3. Tamaño por nivel de batch (diagnóstico)
 print(sort(table(meta_de$batch)))
 
-# 4. Chequeo formal de colinealidad batch x grupo
-cross <- table(meta_de$batch, meta_de$group_DE)
-batches_monocolor <- rownames(cross)[rowSums(cross > 0) == 1]
-
-# Excluir batches monocolor (1 muestra, no separable)
-if (length(batches_monocolor) > 0) {
-  meta_de <- meta_de[!meta_de$batch %in% batches_monocolor, , drop = FALSE]
-  expr_de  <- expr_de[, meta_de$GEX.assay, drop = FALSE]
-  meta_de$batch <- droplevels(meta_de$batch)
-  cat("Muestras excluidas por batch monocolor:",
-      paste(batches_monocolor, collapse = ", "), "\n")
-}
-
-# 5. Chequeo adicional: rango de la matriz de diseño
-design_check <- model.matrix(~ 0 + group_DE + batch, data = meta_de)
-if (qr(design_check)$rank < ncol(design_check)) {
-  stop(
-    "La matriz de diseno no tiene rango completo (",
-    qr(design_check)$rank, " de ", ncol(design_check),
-    "). Hay colinealidad entre group_DE y batch."
-  )
-}
+# 4. Chequeos automáticos: monocolor, tamaño mínimo y rango de diseño
+res     <- check_design(meta_de, expr_de)
+meta_de <- res$meta
+expr_de <- res$expr
 ```
 
 
 ```{r modelo-limma, message=FALSE, warning=FALSE}
-# Crear batch
-meta_de$batch <- interaction(
-  meta_de$SequencerSerial,
-  meta_de$LibraryProtocol,
-  drop = TRUE
-)
-meta_de$batch <- as.factor(meta_de$batch)
-
 # Matriz de diseño con batch incluido
 design <- model.matrix(~ 0 + group_DE + batch, data = meta_de)
 colnames(design) <- make.names(colnames(design))
