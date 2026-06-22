@@ -4,6 +4,22 @@ output: html_document
 date: "2026-04-22"
 ---
 
+<!--
+PASO 3 DEL PIPELINE — Análisis de sensibilidad (robustez de la firma).
+
+El análisis principal (paso 02) define "caso" por subtipo molecular PAM50 (Basal).
+Pero el TNBC en clínica se define por inmunohistoquímica (IHC). Aquí se comprueba si la
+firma depende de esa elección: se repite el DEA con la definición IHC (TNBC vs REST) y
+se compara con el resultado PAM50 mediante:
+  - Diagrama de Venn de los genes significativos de cada definición.
+  - Correlación de los logFC gen a gen entre ambas definiciones.
+  - Análisis de las muestras discordantes (TNBC-no-Basal y Basal-no-TNBC).
+Si ambos resultados son muy parecidos, la firma es robusta a la definición de caso.
+
+Entradas:  expr/meta del paso 01 + resultados PAM50 del paso 02
+Salidas:   results/top20_*.tsv, figures/{venn,scatter,discordantes}_*.png
+-->
+
 ```{r cargar-datos, message=FALSE, warning=FALSE}
 library(limma)
 library(edgeR)
@@ -13,7 +29,8 @@ library(dplyr)
 dir.create("results", recursive = TRUE, showWarnings = FALSE)
 dir.create("figures", recursive = TRUE, showWarnings = FALSE)
 
-# Función compartida con 02_DEA_GSEA.Rmd: monocolor, tamaño mínimo >= 5 y rango de diseño
+# Misma función de validación de diseño que en 02_DEA_GSEA.Rmd (ver allí la explicación):
+# elimina batches monocolor, exige >= 5 muestras por batch y rango completo de diseño.
 check_design <- function(meta_df, expr_mat, group_col = "group_DE") {
   cross     <- table(meta_df$batch, meta_df[[group_col]])
   monocolor <- rownames(cross)[rowSums(cross > 0) == 1]
@@ -34,11 +51,11 @@ check_design <- function(meta_df, expr_mat, group_col = "group_DE") {
   list(meta = meta_df, expr = expr_mat)
 }
 
-# Datos crudos
+# Matriz y metadatos del paso 01
 expr <- readRDS("data/processed/expr_for_limma.rds")
 meta <- readRDS("data/processed/meta_for_limma.rds")
 
-# Resultados del análisis principal (PAM50 SSP)
+# Resultados del análisis principal PAM50 (paso 02), para comparar contra IHC
 results_pam50   <- readRDS("data/processed/results_PAM50.rds")
 sig_genes_pam50 <- readRDS("data/processed/sig_genes_PAM50.rds")
 gene_stat_pam50 <- readRDS("data/processed/gene_stat_PAM50.rds")
@@ -50,6 +67,7 @@ cat("Genes DE PAM50 — Down in Basal:", sum(sig_genes_pam50$logFC < 0), "\n")
 ```{r anotacion-pam50, message=FALSE, warning=FALSE}
 library(org.Hs.eg.db)
 
+# Se re-anotan los resultados PAM50 (Ensembl -> símbolo HUGO) para las tablas comparativas
 results_pam50$symbol <- mapIds(
   org.Hs.eg.db,
   keys      = rownames(results_pam50),
@@ -61,37 +79,40 @@ results_pam50$label <- ifelse(is.na(results_pam50$symbol),
                                rownames(results_pam50),
                                results_pam50$symbol)
 
+# Se propagan símbolo/label al subconjunto significativo
 sig_genes_pam50$symbol <- results_pam50[rownames(sig_genes_pam50), "symbol"]
 sig_genes_pam50$label  <- results_pam50[rownames(sig_genes_pam50), "label"]
 ```
 
 
 ```{r de-ihc, message=FALSE, warning=FALSE}
-# Clasificación por IHC (ClinGroup)
+# DEA ALTERNATIVO CON LA DEFINICIÓN CLÍNICA (IHC): TNBC vs REST.
+# Se repite exactamente el mismo procedimiento que en el paso 02, pero cambiando el
+# criterio de grupo: aquí el "caso" es TNBC según ClinGroup (inmunohistoquímica).
 meta$group_DE <- ifelse(meta$ClinGroup == "TNBC", "TNBC", "REST")
 meta$group_DE[is.na(meta$ClinGroup)] <- NA
 
-# Quedarnos solo con muestras con grupo definido
+# Solo muestras con grupo definido
 keep_samples <- !is.na(meta$group_DE)
 meta_de_ihc  <- meta[keep_samples, , drop = FALSE]
 expr_de_ihc  <- expr[, keep_samples, drop = FALSE]
 
-# Factor
+# REST como referencia (contraste TNBC - REST)
 meta_de_ihc$group_DE <- factor(meta_de_ihc$group_DE, levels = c("REST", "TNBC"))
 
-# Batch
+# Misma definición de batch que en el análisis principal
 meta_de_ihc$batch <- interaction(
   meta_de_ihc$SequencerSerial,
   meta_de_ihc$LibraryProtocol,
   drop = TRUE
 )
 
-# Chequeos automáticos: monocolor, tamaño mínimo y rango de diseño
+# Validación de diseño (batches monocolor, tamaño mínimo, rango)
 res         <- check_design(meta_de_ihc, expr_de_ihc)
 meta_de_ihc <- res$meta
 expr_de_ihc <- res$expr
 
-# Modelo
+# Modelo lineal idéntico al del paso 02 pero con el grupo IHC
 design_ihc <- model.matrix(~ 0 + group_DE + batch, data = meta_de_ihc)
 colnames(design_ihc) <- make.names(colnames(design_ihc))
 
@@ -106,6 +127,7 @@ fit_ihc <- treat(fit_ihc, lfc = 1, trend = TRUE)
 
 results_ihc <- topTreat(fit_ihc, coef = "TNBC_vs_REST", number = Inf, sort.by = "P")
 
+# Mismos umbrales que en PAM50 para que la comparación sea justa
 results_ihc$DE_status <- "Not significant"
 results_ihc$DE_status[results_ihc$adj.P.Val < 0.05 & results_ihc$logFC >  1] <- "Up in TNBC"
 results_ihc$DE_status[results_ihc$adj.P.Val < 0.05 & results_ihc$logFC < -1] <- "Down in TNBC"
@@ -115,6 +137,7 @@ sig_genes_ihc <- results_ihc[results_ihc$adj.P.Val < 0.05 & abs(results_ihc$logF
 cat("Genes DE IHC — Up in TNBC:",   sum(sig_genes_ihc$logFC > 0), "\n")
 cat("Genes DE IHC — Down in TNBC:", sum(sig_genes_ihc$logFC < 0), "\n")
 
+# Anotación HUGO de los resultados IHC
 results_ihc$symbol <- mapIds(
   org.Hs.eg.db,
   keys      = rownames(results_ihc),
@@ -134,11 +157,11 @@ sig_genes_ihc$label  <- results_ihc[rownames(sig_genes_ihc), "label"]
 ```{r venn, message=FALSE, warning=FALSE}
 library(ggVennDiagram)
 
-# IDs de genes significativos en cada definición
+# COMPARACIÓN 1: solapamiento de los conjuntos de genes significativos.
 genes_pam50 <- rownames(sig_genes_pam50)
 genes_ihc   <- rownames(sig_genes_ihc)
 
-# Solapamiento
+# Genes exclusivos de cada definición y compartidos
 solo_pam50  <- setdiff(genes_pam50, genes_ihc)
 solo_ihc    <- setdiff(genes_ihc,   genes_pam50)
 compartidos <- intersect(genes_pam50, genes_ihc)
@@ -147,7 +170,7 @@ cat("Solo en PAM50:", length(solo_pam50), "\n")
 cat("Solo en IHC:",  length(solo_ihc),   "\n")
 cat("Compartidos:",  length(compartidos), "\n")
 
-# Diagrama de Venn
+# Un solapamiento alto = la firma es robusta a la definición de caso
 venn_plot <- ggVennDiagram(
   list(PAM50 = genes_pam50, IHC = genes_ihc),
   label_alpha = 0
@@ -159,20 +182,21 @@ print(venn_plot)
 ```
 
 ```{r correlacion-logfc, message=FALSE, warning=FALSE}
-# Genes presentes en ambos resultados
+# COMPARACIÓN 2: correlación de los logFC gen a gen (sobre TODOS los genes comunes,
+# no solo los significativos). Si las dos definiciones miden lo mismo, los logFC
+# deben correlacionar fuertemente.
 genes_comunes <- intersect(rownames(results_pam50), rownames(results_ihc))
 
-# Data frame con logFC de ambas definiciones
 corr_df <- data.frame(
   logFC_PAM50 = results_pam50[genes_comunes, "logFC"],
   logFC_IHC   = results_ihc[genes_comunes,   "logFC"]
 )
 
-# Correlación
+# Coeficiente de Pearson
 r <- cor(corr_df$logFC_PAM50, corr_df$logFC_IHC, method = "pearson")
 cat("Correlación de Pearson (logFC PAM50 vs IHC):", round(r, 3), "\n")
 
-# Scatter plot
+# Scatter con recta de regresión y el valor de r anotado
 scatter_plot <- ggplot(corr_df, aes(x = logFC_PAM50, y = logFC_IHC)) +
   geom_point(alpha = 0.2, size = 0.8, color = "gray40") +
   geom_smooth(method = "lm", color = "firebrick", linewidth = 0.8) +
@@ -189,7 +213,7 @@ print(scatter_plot)
 ```{r tabla-comparativa, message=FALSE, warning=FALSE}
 library(knitr)
 
-# Top 20 genes DE en cada definición
+# Top-20 genes DE de cada definición, lado a lado, para inspección manual
 top_pam50 <- head(sig_genes_pam50[order(sig_genes_pam50$adj.P.Val), ], 20)
 top_ihc   <- head(sig_genes_ihc[order(sig_genes_ihc$adj.P.Val), ],   20)
 
@@ -207,14 +231,15 @@ kable(
   caption = "Top 20 genes DE — IHC (TNBC vs REST)"
 )
 
-# Genes compartidos en el top 20 de ambas definiciones (con símbolo HUGO)
+# Genes que aparecen en el top-20 de AMBAS definiciones (núcleo robusto de la firma)
 genes_comunes_top20 <- intersect(rownames(top_pam50), rownames(top_ihc))
 cat("\nGenes en el top 20 de ambas definiciones:\n")
 print(results_pam50[genes_comunes_top20, "label"])
 ```
 
 ```{r discordantes, message=FALSE, warning=FALSE}
-# Muestras discordantes: TNBC por IHC pero no Basal por PAM50
+# COMPARACIÓN 3: muestras DISCORDANTES entre ambas clasificaciones.
+# Caso A: TNBC por IHC pero NO Basal por PAM50. ¿En qué subtipo molecular caen?
 discordantes <- meta[
   !is.na(meta$ClinGroup) & !is.na(meta$SSP.PAM50) &
   meta$ClinGroup == "TNBC" & meta$SSP.PAM50 != "Basal",
@@ -222,11 +247,11 @@ discordantes <- meta[
 
 cat("Total muestras TNBC-no-Basal:", nrow(discordantes), "\n")
 
-# Distribución por subtipo PAM50
+# Reparto por subtipo PAM50 de esas muestras
 tabla_disc <- table(discordantes$SSP.PAM50)
 print(tabla_disc)
 
-# Visualización
+# Visualización del reparto
 disc_df <- as.data.frame(tabla_disc)
 colnames(disc_df) <- c("PAM50", "n")
 
@@ -244,7 +269,7 @@ print(disc_plot)
 ```
 
 ```{r discordantes-basal, message=FALSE, warning=FALSE}
-# Reverso: muestras Basal por PAM50 pero no TNBC por IHC
+# Caso B (reverso): Basal por PAM50 pero NO TNBC por IHC. ¿Qué subtipo clínico tienen?
 discordantes_basal <- meta[
   !is.na(meta$ClinGroup) & !is.na(meta$SSP.PAM50) &
   meta$SSP.PAM50 == "Basal" & meta$ClinGroup != "TNBC",
@@ -252,7 +277,7 @@ discordantes_basal <- meta[
 
 cat("Total muestras Basal-no-TNBC:", nrow(discordantes_basal), "\n")
 
-# Distribución por subtipo IHC
+# Reparto por subtipo IHC de esas muestras
 tabla_disc_basal <- table(discordantes_basal$ClinGroup)
 print(tabla_disc_basal)
 
@@ -273,13 +298,13 @@ print(disc_basal_plot)
 ```
 
 ```{r guardar-sensibilidad, message=FALSE, warning=FALSE}
-# Figuras
+# Figuras de la comparación a 300 dpi
 ggsave("figures/venn_PAM50_vs_IHC.png",           venn_plot,       width = 6, height = 5, dpi = 300)
 ggsave("figures/scatter_logFC_PAM50_vs_IHC.png",  scatter_plot,    width = 6, height = 5, dpi = 300)
 ggsave("figures/discordantes_TNBC_no_Basal.png",  disc_plot,       width = 7, height = 5, dpi = 300)
 ggsave("figures/discordantes_Basal_no_TNBC.png",  disc_basal_plot, width = 7, height = 5, dpi = 300)
 
-# Tablas TSV
+# Tablas top-20 de cada definición
 write.table(top_pam50, "results/top20_PAM50.tsv",
             sep = "\t", quote = FALSE, row.names = TRUE, col.names = NA)
 write.table(top_ihc,   "results/top20_IHC.tsv",
@@ -289,6 +314,6 @@ cat("Artefactos de sensibilidad guardados en figures/ y results/\n")
 ```
 
 ```{r session-info}
+# Versiones de R y paquetes
 sessionInfo()
 ```
-

@@ -4,9 +4,25 @@ output: html_document
 date: "2026-05-05"
 ---
 
+<!--
+PASO 4 DEL PIPELINE — Valor pronóstico de la firma (interpretación clínica).
+
+Responde a la pregunta final: ¿la firma Basal aporta información sobre el pronóstico?
+A partir del DEA del paso 02:
+  1. Sanity check: Kaplan-Meier de Basal vs nonBasal (los Basal deben ir peor).
+  2. Construye un SCORE continuo por muestra con los top-50 genes up-en-Basal.
+  3. Modela el pronóstico con Cox (univariante y multivariante ajustando por edad,
+     grado, tamaño, ganglios y quimioterapia), sobre tres endpoints: DRFi, OS, BCFi.
+  4. Si la pérdida por complete-case supera el 10%, sensibilidad con imputación múltiple.
+
+Endpoint primario: DRFi (distant recurrence-free interval), como en Staaf et al. 2022.
+Entradas:  expr/meta del paso 01 + sig_genes PAM50 del paso 02
+Salidas:   results/cox_*.tsv, figures/{KM,forest}_*.png
+-->
+
 ```{r cargar-librerias, message=FALSE, warning=FALSE}
-library(survival)
-library(survminer)
+library(survival)   # Surv(), survfit(), coxph(), cox.zph()
+library(survminer)  # ggsurvplot() y ggforest()
 library(dplyr)
 library(ggplot2)
 
@@ -15,9 +31,9 @@ dir.create("figures", recursive = TRUE, showWarnings = FALSE)
 
 expr           <- readRDS("data/processed/expr_for_limma.rds")
 meta           <- readRDS("data/processed/meta_for_limma.rds")
-sig_genes_pam50 <- readRDS("data/processed/sig_genes_PAM50.rds")
+sig_genes_pam50 <- readRDS("data/processed/sig_genes_PAM50.rds")  # firma del paso 02
 
-# Grupo Basal vs nonBasal (mismo criterio que en Análisis GEA.Rmd)
+# Mismo criterio de grupo que en el análisis principal (Basal vs nonBasal por PAM50)
 meta$group_DE <- ifelse(meta$SSP.PAM50 == "Basal", "Basal", "nonBasal")
 meta$group_DE[is.na(meta$SSP.PAM50)] <- NA
 meta$group_DE <- factor(meta$group_DE, levels = c("nonBasal", "Basal"))
@@ -30,16 +46,20 @@ biomarcadores pronósticos en cáncer de mama y el utilizado en Staaf et al. 202
 KM truncado a 10 años para visualización.
 
 ```{r km-basal, message=FALSE, warning=FALSE}
+# SANITY CHECK: ¿los tumores Basal recurren más que los nonBasal?
+# Se filtran las muestras con grupo y datos de supervivencia (tiempo + evento) completos.
 meta_km <- meta[!is.na(meta$group_DE) &
                 !is.na(meta$DRFi_days) &
                 !is.na(meta$DRFi_event), ]
 
+# Objeto de supervivencia (tiempo, evento) y curvas por grupo
 surv_obj <- Surv(meta_km$DRFi_days, meta_km$DRFi_event)
 fit_km   <- survfit(surv_obj ~ group_DE, data = meta_km)
 
 cat("Mediana de seguimiento (días):",
     median(meta_km$DRFi_days, na.rm = TRUE), "\n")
 
+# pval = test de log-rank entre curvas; xlim truncado a 10 años (365.25 * 10 días)
 ggsurvplot(
   fit_km,
   data       = meta_km,
@@ -60,25 +80,27 @@ Score construido como la media de z-scores (por gen, escalado entre muestras) de
 los top-50 genes up-en-Basal del DEA. Continuo en Cox; cuartiles solo para visualización KM.
 
 ```{r score-firma, message=FALSE, warning=FALSE}
-# Top-50 genes up-en-Basal ordenados por significancia
+# SCORE DE LA FIRMA: condensa los top-50 genes up-en-Basal en un único valor por muestra.
+# Se toman los más significativos (por p-valor) entre los sobreexpresados en Basal.
 up_genes <- sig_genes_pam50[sig_genes_pam50$logFC > 0, ]
 up_genes <- up_genes[order(up_genes$adj.P.Val), ]
 top_up   <- rownames(up_genes)[1:min(50, nrow(up_genes))]
 
-# Verificar que todos están en la matriz de expresión
+# Solo genes presentes en la matriz de expresión
 top_up <- top_up[top_up %in% rownames(expr)]
 cat("Genes del score presentes en expr:", length(top_up), "\n")
 
-# Z-score por gen (centrado en la media de todas las muestras)
+# Z-score por gen (centrado y escalado entre muestras): cada gen pesa lo mismo,
+# independientemente de su nivel de expresión absoluto.
 z <- t(scale(t(expr[top_up, ])))
 
-# Score = media de z-scores por muestra
+# Score de cada muestra = media de los z-scores de los 50 genes
 score_vec <- colMeans(z, na.rm = TRUE)
 
-# Unir al meta por GEX.assay
+# Se une el score al meta por ID de muestra
 meta$score <- score_vec[match(meta$GEX.assay, names(score_vec))]
 
-# Cuartiles solo para visualización KM
+# Cuartiles SOLO para la visualización KM (en Cox se usa el score continuo)
 meta$score_q <- cut(
   meta$score,
   breaks         = quantile(meta$score, probs = 0:4 / 4, na.rm = TRUE),
@@ -91,6 +113,7 @@ print(table(meta$score_q, useNA = "ifany"))
 ```
 
 ```{r km-cuartiles, message=FALSE, warning=FALSE}
+# KM por cuartil del score: si la firma es pronóstica, Q4 (score alto) debe recurrir más.
 meta_kq <- meta[!is.na(meta$score_q) &
                 !is.na(meta$DRFi_days) &
                 !is.na(meta$DRFi_event), ]
@@ -121,11 +144,13 @@ Plan pre-especificado (no se modifica tras ver resultados):
 - **NAs:** complete-case; si pérdida > 10%, añadir sensibilidad con imputación múltiple (mice)
 
 ```{r preparar-covariables, message=FALSE, warning=FALSE}
-# Age: extraer el valor numérico central de la cadena "35(31-35)"
+# PREPARACIÓN DE COVARIABLES CLÍNICAS para ajustar el modelo de Cox.
+
+# Age viene como cadena tipo "35(31-35)"; se extrae el número antes del paréntesis
 age_col  <- "Age (5-year range, e.g., 35(31-35), 40(36-40), 45(41-45) etc.)"
 meta$Age <- as.numeric(sub("\\(.*", "", meta[[age_col]]))
 
-# chemo: binaria — cualquier régimen que incluya quimioterapia
+# chemo: binaria — Yes si el régimen de tratamiento incluye quimioterapia
 meta$chemo <- ifelse(
   meta$TreatGroup %in% c("Chemo", "ChemoEndo", "ImmuChemo", "ImmuChemoEndo"),
   "Yes", "No"
@@ -133,15 +158,19 @@ meta$chemo <- ifelse(
 meta$chemo[is.na(meta$TreatGroup)] <- NA
 meta$chemo <- factor(meta$chemo, levels = c("No", "Yes"))
 
+# Ganglios: N0 (sin afectación) vs Np (positivo)
 meta$LN_bin  <- ifelse(meta$LN == 0, "N0", "Np")
 meta$LN_bin  <- factor(meta$LN_bin, levels = c("N0", "Np"))
+# Tamaño tumoral en escala log (muy asimétrico); NHG (grado) como factor
 meta$logSize <- log(meta$Size.mm + 1)
 meta$NHG     <- factor(meta$NHG)
 
 covs <- c("score", "Age", "NHG", "logSize", "LN_bin", "chemo")
 
+# Complete-case: Cox necesita filas sin NA en tiempo, evento ni covariables
 meta_cox <- meta[complete.cases(meta[, c("DRFi_days", "DRFi_event", covs)]), ]
 
+# Se cuantifica la pérdida de muestras: si supera el 10%, se activa la imputación (sección 4)
 n_inicial     <- nrow(meta)
 n_completo    <- nrow(meta_cox)
 pct_perdida   <- round((n_inicial - n_completo) / n_inicial * 100, 1)
@@ -158,6 +187,7 @@ if (pct_perdida > 10) {
 ### 3a. DRFi — endpoint primario
 
 ```{r cox-drfi, message=FALSE, warning=FALSE}
+# Cox UNIVARIANTE: efecto crudo del score sobre el riesgo de recurrencia
 cox_uni_drfi <- coxph(
   Surv(DRFi_days, DRFi_event) ~ score,
   data = meta_cox
@@ -165,6 +195,8 @@ cox_uni_drfi <- coxph(
 cat("=== Cox univariante DRFi ===\n")
 print(summary(cox_uni_drfi)$conf.int)
 
+# Cox MULTIVARIANTE: efecto del score AJUSTADO por las covariables clínicas.
+# Si el score sigue siendo significativo aquí, aporta valor pronóstico independiente.
 cox_multi_drfi <- coxph(
   Surv(DRFi_days, DRFi_event) ~ score + Age + NHG + logSize + LN_bin + chemo,
   data = meta_cox
@@ -174,12 +206,14 @@ print(summary(cox_multi_drfi))
 ```
 
 ```{r forest-drfi, message=FALSE, warning=FALSE}
+# Forest plot: HR e IC 95% de cada covariable del modelo multivariante
 ggforest(cox_multi_drfi, data = meta_cox,
          main = "Forest plot Cox multivariante — DRFi (endpoint primario)")
 ```
 
 ```{r zph-drfi, message=FALSE, warning=FALSE}
-# Verificación del supuesto de riesgos proporcionales
+# Comprobación del supuesto de RIESGOS PROPORCIONALES (clave en Cox).
+# Si algún p-valor de cox.zph es significativo, ese término viola el supuesto.
 zph_drfi <- cox.zph(cox_multi_drfi)
 print(zph_drfi)
 plot(zph_drfi)
@@ -188,6 +222,7 @@ plot(zph_drfi)
 ### 3b. OS — endpoint secundario
 
 ```{r cox-os, message=FALSE, warning=FALSE}
+# OS (overall survival) como endpoint secundario. Mismo modelo, su propio complete-case.
 meta_cox_os <- meta[complete.cases(meta[, c("OS_days", "OS_event", covs)]), ]
 cat("N tras complete-case (OS):", nrow(meta_cox_os), "\n")
 
@@ -216,6 +251,7 @@ plot(zph_os)
 ### 3c. BCFi — endpoint secundario
 
 ```{r cox-bcfi, message=FALSE, warning=FALSE}
+# BCFi (breast cancer-free interval) como segundo endpoint secundario. Misma estructura.
 meta_cox_bcfi <- meta[complete.cases(meta[, c("BCFi_days", "BCFi_event", covs)]), ]
 cat("N tras complete-case (BCFi):", nrow(meta_cox_bcfi), "\n")
 
@@ -246,18 +282,24 @@ plot(zph_bcfi)
 Este bloque solo se ejecuta si la pérdida por complete-case supera el 10%.
 
 ```{r mice-sensibilidad, message=FALSE, warning=FALSE, eval=(pct_perdida > 10)}
+# IMPUTACIÓN MÚLTIPLE (solo se ejecuta si pct_perdida > 10, ver eval= en la cabecera).
+# Evita el sesgo de descartar muestras con datos faltantes: crea m=20 conjuntos
+# completos, ajusta el Cox en cada uno y combina los resultados (regla de Rubin).
 library(mice)
 
 vars_imp <- c("DRFi_days", "DRFi_event", covs)
 meta_imp_input <- meta[!is.na(meta$DRFi_days) & !is.na(meta$DRFi_event),
                         vars_imp, drop = FALSE]
 
+# pmm = predictive mean matching; semilla fija para reproducibilidad
 set.seed(123)
 imp <- mice(meta_imp_input, m = 20, method = "pmm", printFlag = FALSE)
 
+# Ajuste del Cox en los 20 datasets imputados...
 cox_imp_list <- with(imp,
   coxph(Surv(DRFi_days, DRFi_event) ~ score + Age + NHG + logSize + LN_bin + chemo)
 )
+# ...y combinación de las estimaciones
 cox_pooled <- pool(cox_imp_list)
 
 cat("=== Cox multivariante DRFi — imputación múltiple (m=20) ===\n")
@@ -265,7 +307,10 @@ print(summary(cox_pooled))
 ```
 
 ```{r guardar-supervivencia, message=FALSE, warning=FALSE}
-# --- KM plots (ggsurvplot no es ggplot estándar) ---
+# Guardado de figuras y tablas a disco.
+
+# --- KM plots (ggsurvplot devuelve un objeto compuesto: hay que envolverlo en print()
+#     dentro del dispositivo png para que se dibuje) ---
 png("figures/KM_DRFi_Basal_vs_nonBasal.png", width = 1400, height = 1100, res = 150)
 print(ggsurvplot(fit_km, data = meta_km, pval = TRUE, risk.table = TRUE,
                  palette = c("steelblue", "firebrick"),
@@ -285,7 +330,7 @@ print(ggsurvplot(fit_kq, data = meta_kq, pval = TRUE, risk.table = TRUE,
                  legend.labs = c("Q1 (bajo)", "Q2", "Q3", "Q4 (alto)")))
 dev.off()
 
-# --- Forest plots ---
+# --- Forest plots de los tres endpoints ---
 png("figures/forest_DRFi.png", width = 1400, height = 700, res = 150)
 print(ggforest(cox_multi_drfi, data = meta_cox,
                main = "Forest plot Cox multivariante — DRFi (endpoint primario)"))
@@ -301,7 +346,7 @@ print(ggforest(cox_multi_bcfi, data = meta_cox_bcfi,
                main = "Forest plot Cox multivariante — BCFi (sensibilidad)"))
 dev.off()
 
-# --- Tablas Cox (HR, IC 95%, p-valor) ---
+# --- Tablas Cox: extrae HR, IC 95% y p-valor de un modelo y lo escribe a TSV ---
 save_cox <- function(model, name) {
   s  <- summary(model)
   df <- cbind(
@@ -321,5 +366,6 @@ cat("Artefactos de supervivencia guardados en figures/ y results/\n")
 ```
 
 ```{r session-info}
+# Versiones de R y paquetes
 sessionInfo()
 ```

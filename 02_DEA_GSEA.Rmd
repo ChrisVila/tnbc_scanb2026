@@ -4,45 +4,71 @@ output: html_document
 date: "2026-03-26"
 ---
 
+<!--
+PASO 2 DEL PIPELINE — Análisis principal: expresión diferencial + enriquecimiento.
+
+Es el núcleo del trabajo. Sobre la matriz preparada en el paso 01:
+  1. Define los grupos a comparar por PAM50: Basal vs nonBasal.
+  2. Construye la variable de batch y comprueba que el diseño es válido.
+  3. Ajusta el modelo lineal con limma-trend, corrigiendo por batch y extrae los
+     genes diferencialmente expresados (DEA).
+  4. Anota los genes (Ensembl -> símbolo HUGO) y los visualiza (volcano, heatmap, boxplots).
+  5. Hace GSEA sobre la lista completa ordenada por el estadístico t: GO:BP y Hallmarks.
+  6. Verifica la hipótesis biológica (proliferación, EMT, evasión inmune).
+
+Entradas:  data/processed/expr_for_limma.rds, meta_for_limma.rds  (del paso 01)
+Salidas:   data/processed/{results,sig_genes,gene_stat}_PAM50.rds  (para 03 y 04)
+           results/DEA_*.tsv, results/GSEA_*.tsv, figures/*.png
+-->
+
 ```{r cargar-librerias, message=FALSE, warning=FALSE}
-library(limma)
+library(limma)     # modelo lineal y DEA (lmFit, treat, topTreat)
 library(edgeR)
 library(ggplot2)
 library(pheatmap)
 library(dplyr)
-library(ggrepel)
+library(ggrepel)   # etiquetas de genes sin solaparse en el volcano
 library(tidyr)
 
 dir.create("results", recursive = TRUE, showWarnings = FALSE)
 dir.create("figures", recursive = TRUE, showWarnings = FALSE)
 
+# Matriz y metadatos preparados en el paso 01
 expr <- readRDS("data/processed/expr_for_limma.rds")
 meta <- readRDS("data/processed/meta_for_limma.rds")
 ```
 
 ```{r definir-grupos, message=FALSE, warning=FALSE}
-# Clasificación por PAM50 SSP (Staaf et al 2022, recomendado para SCAN-B)
+# GRUPOS DE LA COMPARACIÓN PRINCIPAL.
+# Se usa la clasificación molecular PAM50 SSP (Staaf et al. 2022, recomendada para SCAN-B):
+# Basal frente a todo lo demás (nonBasal). Basal es el proxy molecular del TNBC.
 meta$group_DE <- ifelse(meta$SSP.PAM50 == "Basal", "Basal", "nonBasal")
 meta$group_DE[is.na(meta$SSP.PAM50)] <- NA
 
-# Verificar solapamiento con clasificación IHC
+# Comprobación: cuánto solapa la definición molecular (PAM50) con la clínica (IHC).
+# Esto justifica usar Basal como proxy del TNBC (se analiza a fondo en el paso 03).
 cat("Solapamiento IHC (ClinGroup) vs PAM50 (SSP):\n")
 print(table(IHC = meta$ClinGroup, PAM50 = meta$SSP.PAM50, useNA = "ifany"))
 
 # Distribución del grupo principal
 table(meta$group_DE, useNA = "ifany")
 
-# Quedarnos solo con muestras con grupo definido
+# Se conservan solo las muestras con grupo definido (sin NA en PAM50)
 keep_samples <- !is.na(meta$group_DE)
 meta_de <- meta[keep_samples, , drop = FALSE]
 expr_de  <- expr[, keep_samples, drop = FALSE]
 
-# Convertir a factor
+# Factor con nonBasal como nivel de referencia (el contraste será Basal - nonBasal)
 meta_de$group_DE <- factor(meta_de$group_DE, levels = c("nonBasal", "Basal"))
 ```
 
 ```{r batch, message=FALSE, warning=FALSE}
-# Función reutilizable: monocolor, tamaño mínimo >= 5 y rango de diseño
+# check_design(): valida que el diseño con batch es ajustable. Comprueba tres cosas:
+#   1. Batches "monocolor" (que solo contienen un grupo): se eliminan porque
+#      confunden por completo grupo y batch (no se pueden separar sus efectos).
+#   2. Batches con < 5 muestras: demasiado pequeños, paran la ejecución.
+#   3. Que la matriz de diseño tenga rango completo (sin colinealidad).
+# Devuelve los datos ya filtrados, listos para lmFit.
 check_design <- function(meta_df, expr_mat, group_col = "group_DE") {
   cross     <- table(meta_df$batch, meta_df[[group_col]])
   monocolor <- rownames(cross)[rowSums(cross > 0) == 1]
@@ -63,20 +89,20 @@ check_design <- function(meta_df, expr_mat, group_col = "group_DE") {
   list(meta = meta_df, expr = expr_mat)
 }
 
-# 1. Batch con drop = TRUE
+# 1. Batch = secuenciador x protocolo (misma definición que en el paso 01)
 meta_de$batch <- interaction(
   meta_de$SequencerSerial,
   meta_de$LibraryProtocol,
   drop = TRUE
 )
 
-# 2. Cross-tab batch x grupo (diagnóstico)
+# 2. Cross-tab batch x grupo (diagnóstico: ver el reparto de grupos por batch)
 print(table(meta_de$batch, meta_de$group_DE))
 
 # 3. Tamaño por nivel de batch (diagnóstico)
 print(sort(table(meta_de$batch)))
 
-# 4. Chequeos automáticos: monocolor, tamaño mínimo y rango de diseño
+# 4. Se aplican los chequeos; meta_de/expr_de quedan filtrados y validados
 res     <- check_design(meta_de, expr_de)
 meta_de <- res$meta
 expr_de <- res$expr
@@ -84,30 +110,37 @@ expr_de <- res$expr
 
 
 ```{r modelo-limma, message=FALSE, warning=FALSE}
-# Matriz de diseño con batch incluido
+# DISEÑO: ~ 0 + grupo + batch. El "0 +" quita el intercepto para tener un coeficiente
+# por grupo; batch entra como covariable y así su efecto se ajusta SIN pre-corregir la matriz.
 design <- model.matrix(~ 0 + group_DE + batch, data = meta_de)
 colnames(design) <- make.names(colnames(design))
 
-# Contraste Basal vs Non Basal
+# Contraste de interés: diferencia de expresión Basal - nonBasal
 contrast_matrix <- makeContrasts(
   Basal_vs_nonBasal = group_DEBasal - group_DEnonBasal,
   levels = design
 )
 
-# Ajuste del modelo lineal corrigiendo por batch
+# Ajuste del modelo lineal y aplicación del contraste
 fit <- lmFit(expr_de, design)
 fit <- contrasts.fit(fit, contrast_matrix)
+# treat(): test frente a un umbral de efecto (lfc = 1), no frente a 0. Es más estricto
+# y devuelve genes con cambio biológicamente relevante. trend = TRUE activa limma-trend,
+# adecuado para datos ya normalizados (FPKM) en vez de voom.
 fit <- treat(fit, lfc = 1, trend = TRUE)
 
-# Diagnóstico media-varianza
+# Diagnóstico media-varianza: la nube debe ser plana. Si hubiese tendencia fuerte,
+# habría heterocedasticidad y tocaría usar voom/arrayWeights.
 plotSA(fit, main = "Mean-variance trend")
 ```
 
 En principio, no usar ni voom ni arrayweights, al no observarse heteroscedasticidad significativa.
 
 ```{r resultados-DE, message=FALSE, warning=FALSE}
+# Tabla de resultados de TODOS los genes, ordenada por p-valor.
 results <- topTreat(fit, coef = "Basal_vs_nonBasal", number = Inf, sort.by = "P")
 
+# Etiqueta de estado DE según umbrales: adj.P.Val < 0.05 y |logFC| > 1
 results$DE_status <- "Not significant"
 results$DE_status[results$adj.P.Val < 0.05 & results$logFC >  1] <- "Up in Basal"
 results$DE_status[results$adj.P.Val < 0.05 & results$logFC < -1] <- "Down in Basal"
@@ -119,6 +152,8 @@ head(results)
 ```{r anotacion-genes, message=FALSE, warning=FALSE}
 library(org.Hs.eg.db)
 
+# Mapeo Ensembl -> símbolo HUGO (los IDs ya vienen sin versión desde el paso 01).
+# multiVals = "first": si un Ensembl mapea a varios símbolos, se toma el primero.
 results$symbol <- mapIds(
   org.Hs.eg.db,
   keys      = rownames(results),
@@ -127,7 +162,7 @@ results$symbol <- mapIds(
   multiVals = "first"
 )
 
-# Fallback: si no hay symbol, usar Ensembl ID
+# Etiqueta para gráficos: símbolo si existe; si no, el propio Ensembl ID como respaldo
 results$label <- ifelse(is.na(results$symbol),
                         rownames(results),
                         results$symbol)
@@ -136,19 +171,20 @@ results$label <- ifelse(is.na(results$symbol),
 ```{r genes-significativos, message=FALSE, warning=FALSE}
 library(knitr)
 
-# Filtro combinado: significancia + magnitud de efecto
-lfc_cutoff <- 1  # |log2FC| > 1 equivale a fold change > 2x
+# Subconjunto significativo: combina significancia estadística y magnitud de efecto
+lfc_cutoff <- 1  # |log2FC| > 1 equivale a un cambio de expresión > 2x
 sig_genes  <- results[results$adj.P.Val < 0.05 & abs(results$logFC) > lfc_cutoff, ]
 
 # Número de genes significativos
 nrow(sig_genes)
 
+# Desglose por dirección (sobre/infra-expresados en Basal)
 up_genes   <- sig_genes[sig_genes$logFC > 0, ]
 down_genes <- sig_genes[sig_genes$logFC < 0, ]
 cat("Up en Basal:",   nrow(up_genes),   "\n")
 cat("Down en Basal:", nrow(down_genes), "\n")
 
-# Tabla top-20 con símbolo HUGO
+# Tabla top-20 con símbolo HUGO para la memoria
 kable(
   head(sig_genes[, c("symbol", "logFC", "adj.P.Val", "DE_status")], 20),
   digits  = 3,
@@ -157,13 +193,14 @@ kable(
 ```
 
 ```{r volcano-plot, message=FALSE, warning=FALSE}
+# VOLCANO PLOT: magnitud (logFC, eje x) frente a significancia (-log10 adj.P, eje y).
 volcano_df           <- results
 volcano_df$gene      <- rownames(volcano_df)
 volcano_df$DE_status <- "Not significant"
 volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC >  lfc_cutoff] <- "Up in Basal"
 volcano_df$DE_status[volcano_df$adj.P.Val < 0.05 & volcano_df$logFC < -lfc_cutoff] <- "Down in Basal"
 
-# Top 15 genes significativos para etiquetar (por p-valor ajustado)
+# Se etiquetan solo los 15 genes significativos más fuertes (por p-valor) para no saturar
 top_labels <- volcano_df[volcano_df$DE_status != "Not significant", ]
 top_labels <- head(top_labels[order(top_labels$adj.P.Val), ], 15)
 
@@ -183,32 +220,33 @@ volcano_plot <- ggplot(volcano_df, aes(x = logFC, y = -log10(adj.P.Val), color =
     y     = "-log10(adj.P.Val)",
     color = ""
   ) +
+  # Líneas guía con los umbrales (p = 0.05 y |logFC| = 1)
   geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
   geom_vline(xintercept = c(-1, 1),     linetype = "dashed")
 print(volcano_plot)
 ```
 
 ```{r heatmap-top-genes, message=FALSE, warning=FALSE}
-# Top 25 genes más significativos (de sig_genes, no de results)
+# HEATMAP de los top-25 genes significativos: muestra si separan bien Basal de nonBasal.
 top_genes <- rownames(sig_genes)[1:min(25, nrow(sig_genes))]
 
-# Matriz de expresión
+# Matriz de expresión solo de esos genes
 expr_top <- expr_de[top_genes, , drop = FALSE]
 
-# Definición de grupos para el heatmap
+# Anotación de columnas: subtipo clínico (IHC) y grupo del DEA, para etiquetar las muestras
 annotation_col <- data.frame(
   ClinGroup = meta_de$ClinGroup,
   group_DE  = meta_de$group_DE
 )
 rownames(annotation_col) <- meta_de$GEX.assay
 
-# Por si alguno de los top 25 tiene varianza 0
+# Salvaguarda: scale = "row" divide por la sd de cada fila, así que se excluye varianza 0
 row_var <- apply(expr_top, 1, var, na.rm = TRUE)
 expr_top <- expr_top[row_var > 0 & !is.na(row_var), ]
 
 pheatmap(
   expr_top,
-  scale              = "row",
+  scale              = "row",   # z-score por gen: resalta el patrón, no el nivel absoluto
   annotation_col     = annotation_col,
   labels_row         = results[rownames(expr_top), "label"],
   show_rownames      = TRUE,
@@ -219,11 +257,11 @@ pheatmap(
 ```
 
 ```{r boxplot-top-genes, message=FALSE, warning=FALSE}
-# Top 6 genes más significativos (de sig_genes)
+# BOXPLOTS de los 6 genes más significativos: comparan su expresión entre grupos.
 top_box_genes  <- rownames(results)[1:min(6, nrow(sig_genes))]
 top_box_labels <- results[top_box_genes, "label"]
 
-# Construir data.frame largo para ggplot
+# Se reorganiza a formato largo (una fila por muestra x gen) que necesita ggplot
 boxplot_df <- data.frame(
   expression = as.vector(t(expr_de[top_box_genes, ])),
   label      = rep(top_box_labels, each = ncol(expr_de)),
@@ -233,7 +271,7 @@ boxplot_df <- data.frame(
 p <- ggplot(boxplot_df, aes(x = group_DE, y = expression, fill = group_DE)) +
   geom_boxplot(outlier.shape = NA, alpha = 0.7) +
   geom_jitter(width = 0.15, size = 0.8, alpha = 0.5) +
-  facet_wrap(~ label, scales = "free_y") +
+  facet_wrap(~ label, scales = "free_y") +   # un panel por gen, con su propia escala
   theme_minimal() +
   labs(title = "Top genes: Basal vs nonBasal (PAM50 SSP)", x = "", y = "log2(FPKM + 1)")
 
@@ -247,7 +285,10 @@ library(enrichplot)
 library(msigdbr)
 library(fgsea)
 
-# Estadístico: t de limma (captura dirección y magnitud)
+# ESTADÍSTICO DE RANKING para GSEA: el t de limma (combina dirección y magnitud).
+# A diferencia del análisis de sobre-representación, GSEA usa la lista COMPLETA
+# ordenada, sin cortar por p-valor. Se prepara un vector nombrado por Ensembl,
+# ordenado de mayor a menor y sin duplicados/NAs/valores no finitos.
 gene_stat <- results$t
 names(gene_stat) <- sub("\\..*", "", rownames(results))
 gene_stat <- sort(gene_stat, decreasing = TRUE)
@@ -256,15 +297,16 @@ gene_stat <- gene_stat[!is.na(names(gene_stat))]
 gene_stat <- gene_stat[names(gene_stat) != ""]
 gene_stat <- gene_stat[is.finite(gene_stat)]
 
-# GSEA GO:BP con gseGO (keyType ENSEMBL, nPermSimple = 10000)
+# GSEA sobre GO Biological Process. eps = 0 permite p-valores muy pequeños;
+# nPermSimple alto da estimaciones más estables del p-valor.
 set.seed(123)
 gsea_bp <- gseGO(
   geneList      = gene_stat,
   OrgDb         = org.Hs.eg.db,
   keyType       = "ENSEMBL",
   ont           = "BP",
-  minGSSize     = 15,
-  maxGSSize     = 500,
+  minGSSize     = 15,    # ignora gene sets demasiado pequeños (poco fiables)
+  maxGSSize     = 500,   # ...y demasiado grandes (poco específicos)
   pAdjustMethod = "BH",
   pvalueCutoff  = 0.05,
   eps           = 0,
@@ -272,6 +314,7 @@ gsea_bp <- gseGO(
   verbose       = FALSE
 )
 
+# Dotplot (rutas up/down) y ridgeplot (distribución del estadístico por ruta)
 dotplot(gsea_bp, showCategory = 15, split = ".sign") + facet_grid(. ~ .sign)
 ridgeplot(gsea_bp, showCategory = 15)
 ```
@@ -280,43 +323,46 @@ ridgeplot(gsea_bp, showCategory = 15)
 library(msigdbr)
 library(fgsea)
 
-# Descargar gene sets Hallmark con IDs Ensembl
+# Segunda colección: MSigDB Hallmark (50 rutas "sello" bien definidas).
+# Se descargan con IDs Ensembl para que casen con el ranking.
 hallmark <- msigdbr(species = "Homo sapiens", category = "H") |>
   dplyr::select(gs_name, ensembl_gene)
 
-# Convertir hallmark a lista nombrada (formato que fgsea necesita)
+# fgsea necesita los gene sets como lista nombrada: pathway -> vector de genes
 hallmark_list <- split(hallmark$ensembl_gene, hallmark$gs_name)
 hallmark_list <- lapply(hallmark_list, function(x) x[!is.na(x)])
 
-# GSEA con fgsea directamente
+# GSEA con fgsea directamente sobre el mismo ranking (gene_stat)
 set.seed(123)
 fgsea_res <- fgsea(
   pathways  = hallmark_list,
   stats     = gene_stat,
   minSize   = 15,
   maxSize   = 500,
-  eps       = 0,             # importante: evita el error de ES
+  eps       = 0,             # importante: evita el error de ES con p-valores extremos
   nPermSimple = 10000
 )
 
-# Ver cuántos pathways devolvió fgsea en total
+# Número total de pathways evaluados
 nrow(fgsea_res)
 
-# Ver los top 10 sin filtrar
+# Top 10 por |NES| (las rutas con enriquecimiento más fuerte, en cualquier dirección)
 fgsea_res[order(abs(NES),decreasing = TRUE)][1:10, .(pathway, NES, pval, padj, size)]
 ```
 
 ```{r verificacion-hipotesis, message=FALSE, warning=FALSE}
-# Hipótesis del README: proliferación (MYC, E2F), EMT, evasión inmune
-# Patrones diseñados para casar con Hallmarks (guiones bajos, mayúsculas)
-# y con GO:BP (espacios, minúsculas) usando stems sin guiones bajos
+# VERIFICACIÓN DE LA HIPÓTESIS BIOLÓGICA.
+# Se buscan en los resultados de GSEA las rutas esperadas a priori en Basal:
+# proliferación (MYC, E2F), transición epitelio-mesénquima (EMT) y evasión inmune.
+# Los patrones (regex) cubren tanto los nombres de Hallmarks (MAYÚSCULAS_GUION_BAJO)
+# como los de GO:BP (texto en minúsculas con espacios).
 patrones_hipotesis <- c(
   proliferacion = "MYC|E2F|G2M|mitot|proliferat|cell.cycle",
   emt           = "mesenchymal",
   inmune        = "interferon|inflammat|cytokine|\\bTNF\\b|\\bIL6\\b|\\bJAK\\b|immune"
 )
 
-# Para objetos gseaResult de gseGO (gsea_bp)
+# Buscador para los resultados de gseGO (objeto gseaResult): filtra por Description
 verificar_gsea <- function(gsea_obj, patron, nombre) {
   df <- gsea_obj@result
   matches <- df[grepl(patron, df$Description, ignore.case = TRUE), ]
@@ -328,7 +374,7 @@ verificar_gsea <- function(gsea_obj, patron, nombre) {
   }
 }
 
-# Para data.table de fgsea (fgsea_res)
+# Buscador para los resultados de fgsea (data.table): filtra por pathway
 verificar_fgsea <- function(result_dt, patron, nombre) {
   matches <- result_dt[grepl(patron, result_dt$pathway, ignore.case = TRUE), ]
   cat("\n===", nombre, "===\n")
@@ -339,6 +385,7 @@ verificar_fgsea <- function(result_dt, patron, nombre) {
   }
 }
 
+# Para cada hipótesis, se muestra qué encontró GO:BP y qué encontró Hallmarks
 for (nombre in names(patrones_hipotesis)) {
   verificar_gsea( gsea_bp,   patrones_hipotesis[nombre], paste("GO:BP —",     nombre))
   verificar_fgsea(fgsea_res, patrones_hipotesis[nombre], paste("Hallmarks —", nombre))
@@ -346,7 +393,7 @@ for (nombre in names(patrones_hipotesis)) {
 ```
 
 ```{r guardar-resultados, message=FALSE, warning=FALSE}
-# Objetos intermedios compartidos entre Rmds
+# Objetos intermedios que reutilizan los pasos 03 y 04 (sin recalcular el DEA)
 saveRDS(results,   "data/processed/results_PAM50.rds")
 saveRDS(sig_genes, "data/processed/sig_genes_PAM50.rds")
 saveRDS(gene_stat, "data/processed/gene_stat_PAM50.rds")
@@ -359,19 +406,24 @@ write.table(sig_genes, "results/DEA_PAM50_significant.tsv",
 write.table(as.data.frame(gsea_bp@result),
             "results/GSEA_GO_BP_PAM50.tsv",
             sep = "\t", quote = FALSE, row.names = FALSE)
+# leadingEdge es una lista por fila; se aplana a texto "gen1/gen2/..." para el TSV
 fgsea_res_out <- as.data.frame(fgsea_res)
 fgsea_res_out$leadingEdge <- sapply(fgsea_res_out$leadingEdge, paste, collapse = "/")
 write.table(fgsea_res_out,
             "results/GSEA_Hallmarks_PAM50.tsv",
             sep = "\t", quote = FALSE, row.names = FALSE)
 
-# Objeto GSEA para reanálisis sin recalcular
+# Objeto GSEA completo, por si se quiere reanalizar sin recalcular
 saveRDS(gsea_bp, "results/gsea_bp_PAM50.rds")
 
 cat("Artefactos guardados en data/processed/, results/\n")
 ```
 
 ```{r guardar-figuras, message=FALSE, warning=FALSE}
+# Guardado de figuras a 300 dpi para la memoria.
+# Las figuras ggplot se exportan con ggsave; las que no son ggplot (plotSA, pheatmap)
+# requieren abrir un dispositivo png() y cerrarlo con dev.off().
+
 # Volcano plot (ggplot)
 ggsave("figures/volcano_PAM50.png", volcano_plot, width = 7, height = 5, dpi = 300)
 
@@ -409,12 +461,6 @@ cat("Figuras guardadas en figures/\n")
 ```
 
 ```{r session-info}
+# Versiones de R y paquetes
 sessionInfo()
 ```
-
-
-
-
-
-
-

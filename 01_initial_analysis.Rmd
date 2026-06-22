@@ -1,27 +1,49 @@
 ---
-title: "Análisis TFG"
+title: "Análisis inicial"
 output: html_document
 date: "2026-02-25"
 ---
 
+<!--
+PASO 1 DEL PIPELINE — Preprocesado y control de calidad.
+
+Punto de partida del análisis. Parte de los datos crudos de SCAN-B (matriz FPKM +
+metadatos clínicos) y deja una matriz de expresión lista para limma. Sus tareas son:
+  1. Cargar la matriz FPKM y los metadatos, y alinear ambos por ID de muestra.
+  2. Transformar log2(FPKM + 1) para estabilizar la varianza.
+  3. Limpiar genes (NAs y varianza nula).
+  4. Explorar el efecto lote (batch) mediante PCA, antes y después de corregirlo.
+  5. Guardar la matriz SIN corregir + los metadatos para el análisis diferencial.
+
+Salidas: data/processed/expr_for_limma.rds y data/processed/meta_for_limma.rds
+Consumido por: 02_DEA_GSEA.Rmd, 03_sensitivity.Rmd, 04_survival.Rmd
+-->
+
 ```{r cargar-librerias, message=FALSE, warning=FALSE}
-library(tidyverse)
-library(data.table)
-library(limma)
+# Manipulación de datos y E/S
+library(tidyverse)   # dplyr, ggplot2, etc.
+library(data.table)  # fread(): lectura rápida de la matriz FPKM (es grande)
+library(readxl)      # lectura del Excel de metadatos clínicos
+# Análisis y visualización
+library(limma)       # removeBatchEffect() para la corrección de batch (solo visual)
 library(pheatmap)
 library(ggplot2)
-library(readxl)
-library(irlba)
+library(irlba)       # prcomp_irlba(): PCA truncado, eficiente en matrices grandes
 
+# Carpetas de salida (no fallan si ya existen)
 dir.create("results", recursive = TRUE, showWarnings = FALSE)
 dir.create("figures", recursive = TRUE, showWarnings = FALSE)
 ```
 
 
 ```{r cargar-datos, message=FALSE, warning=FALSE}
+# Datos de entrada (deben descargarse de SCAN-B y colocarse en data/):
+#   - Matriz FPKM: genes en filas, muestras en columnas (la 1a col son los gene_id)
+#   - Metadatos:   una fila por muestra, con subtipo PAM50/IHC y variables técnicas
 expr_raw <- fread("data/StringTie FPKM Gene Data unadjusted/SCANB.9206.mymatrix.txt")
 meta_raw <- read_excel("data/Supplemental Data Table/Supplementary Data Table 1 - 2023-01-13.xlsx", sheet=1)
 
+# Inspección rápida de dimensiones y primeras filas/columnas
 dim(expr_raw)
 dim(meta_raw)
 
@@ -33,24 +55,29 @@ head(meta_raw[, 1:87])
 ```
 
 ```{r preparar-matriz, message=FALSE, warning=FALSE}
+# Objetivo: pasar de data.table a una matriz numérica con los gene_id como rownames.
 expr_df <- as.data.frame(expr_raw)
 colnames(expr_df)[1] <- "gene_id"
 
-# Quitar version Ensembl una sola vez, aqui
+# Quitar la version del ID de Ensembl (ENSG000001234.5 -> ENSG000001234).
+# Es necesario para que luego casen con las anotaciones (org.Hs.eg.db) y los gene sets.
 expr_df$gene_id <- sub("\\..*", "", expr_df$gene_id)
 
-# Si tras quitar version hay IDs duplicados (genes en multiples loci), colapsar
+# Si tras quitar version hay IDs duplicados, colapsar
 if (any(duplicated(expr_df$gene_id))) {
   expr_df <- expr_df[!duplicated(expr_df$gene_id), ]
-  # Alternativa: agregar por media si prefieres no perder senal
+  # Alternativa: agregar por media si se prefiere no perder senal
   # expr_df <- expr_df %>% group_by(gene_id) %>% summarise(across(everything(), mean))
 }
 
+# Mover el gene_id a rownames y dejar solo columnas de expresión
 rownames(expr_df) <- expr_df$gene_id
 expr_df$gene_id   <- NULL
 
-# Convertimos el data.frame a matriz numérica
-# Usamos storage.mode() para evitar comportamientos inesperados con mode()<-
+# Convertimos el data.frame a matriz numérica.
+# Usamos storage.mode() para evitar comportamientos inesperados con mode()<-.
+# Contamos los NAs antes/después: si la coerción crea NAs nuevos, hay valores
+# no numéricos escondidos en la matriz y debemos revisar el origen.
 na_before <- sum(is.na(expr_df))
 expr_mat  <- as.matrix(expr_df)
 mode(expr_mat) <- "numeric"
@@ -66,71 +93,79 @@ dim(expr_mat)
 ```
 
 ```{r transformacion-log2, message=FALSE, warning=FALSE}
-# Aplicamos la transformación log2(FPKM + 1).
+# log2(FPKM + 1): estabiliza la varianza y aproxima la distribución a la normalidad,
+# que es lo que asumen los modelos lineales de limma. El +1 evita log2(0) = -Inf.
 expr_log2 <- log2(expr_mat + 1)
 
-# Rango de valores
+# Rango de valores tras la transformación (control rápido de cordura)
 summary(as.vector(expr_log2[, 1:5]))
 ```
 
 ```{r preparar-metadatos, message=FALSE, warning=FALSE}
-# Convertimos los metadatos a data.frame
+# Se convierten los metadatos a data.frame
 meta <- as.data.frame(meta_raw)
 
-# Nos aseguramos de que la columna con los IDs de muestra sea tipo character
+# El ID de muestra (GEX.assay) debe ser character para casar con los nombres de
+# columna de la matriz de expresión.
 meta$GEX.assay <- as.character(meta$GEX.assay)
 
-# Comprobamos cuántos IDs de expresión aparecen en los metadatos
+# Se comprueba cuántos IDs de expresión aparecen en los metadatos (deben solapar mucho)
 sum(colnames(expr_log2) %in% meta$GEX.assay)
 ```
 
 ```{r alinear-muestras, message=FALSE, warning=FALSE}
-# Buscamos las muestras que están presentes en ambos archivos
+# CLAVE: la matriz y los metadatos deben referirse exactamente a las mismas muestras
+# y en el mismo orden, porque limma asocia columna i de expr con fila i de meta.
+
+# Muestras presentes en ambos ficheros
 common_samples <- intersect(colnames(expr_log2), meta$GEX.assay)
 
-# Nos quedamos en la matriz de expresión solo con esas muestras comunes
+# Se desechan las muestras no comunes
 expr_log2 <- expr_log2[, common_samples, drop = FALSE]
 
-# Reordenamos los metadatos para que queden en el mismo orden que la matriz
+# Se reordenan los metadatos para que queden en el mismo orden que las columnas
 meta <- meta[match(common_samples, meta$GEX.assay), , drop = FALSE]
 
-# Eliminar genes con NAs parciales residuales (prcomp_irlba no admite NAs)
+# Se eliminan genes con NAs (prcomp_irlba no admite NAs)
 expr_log2 <- expr_log2[complete.cases(expr_log2), ]
 dim(expr_log2)
 
-# La primera columna de la matriz de expresión debe coincidir con la primera fila de los metadatos
+# Si el orden no coincide, se para aquí antes de seguir.
 stopifnot(identical(colnames(expr_log2), meta$GEX.assay))
 ```
 
 ```{r limpieza-genes, message=FALSE, warning=FALSE}
-# LIMPIEZA
-# Eliminamos genes que tengan NA en todas las muestras
+# LIMPIEZA DE GENES
+# 1) Se eliminan genes que tengan NA en todas las muestras
 expr_log2 <- expr_log2[rowSums(is.na(expr_log2)) < ncol(expr_log2), ]
 
-# Calculamos la varianza de cada gen
+# 2) Se eliminan genes sin variación entre muestras: no aportan información al
+#    contraste y rompen el escalado del PCA (varianza 0).
 gene_var <- apply(expr_log2, 1, var, na.rm = TRUE)
-
-# Eliminamos genes sin variación entre muestras
 expr_log2 <- expr_log2[gene_var > 0, ]
 
-# Comprobamos dimensiones después de la limpieza
+# Dimensiones tras la limpieza
 dim(expr_log2)
 ```
 
 ```{r pca-antes-correccion, message=FALSE, warning=FALSE}
-# Eliminar genes NAs residuales y calcular PCA primeras componentes
-# set.seed garantiza reproducibilidad (irlba usa inicialización aleatoria)
+# PCA SOBRE LOS DATOS SIN CORREGIR.
+# Se busca si las muestras se separan por variables TÉCNICAS (secuenciador,
+# protocolo...) en lugar de biológicas: eso sería señal de efecto lote.
+
+# prcomp_irlba sobre t(expr): muestras en filas, genes en columnas.
+# set.seed garantiza reproducibilidad (irlba usa inicialización aleatoria).
 expr_log2 <- expr_log2[complete.cases(expr_log2), ]
 set.seed(123)
 pca <- prcomp_irlba(t(expr_log2), n = 10)
 
-# Dataframe
+# Coordenadas de las 2 primeras componentes
 pca_df <- as.data.frame(pca$x[,1:2])
 
-# ID muestra
+# ID de muestra
 pca_df$GEX.assay <- rownames(pca_df)
 
-# Variables técnicas
+# Adjuntamos variables técnicas candidatas a batch para colorear el PCA
 pca_df$SequencerSerial <- meta$SequencerSerial
 pca_df$LibraryProtocol <- meta$LibraryProtocol
 pca_df$PoolName        <- meta$PoolName
@@ -143,6 +178,8 @@ pca_df$GEX.type        <- meta$GEX.type
 ```
 
 ```{r plots-pca-antes, message=FALSE, warning=FALSE}
+# Un PCA por cada variable técnica: si los colores forman grupos separados,
+# esa variable está introduciendo efecto lote.
 ggplot(pca_df, aes(PC1, PC2, color = SequencerSerial)) +
   geom_point(size = 1.2) +
   theme_minimal() +
@@ -175,17 +212,18 @@ ggplot(pca_df, aes(PC1, PC2, color = Testset)) +
 ```
 
 ```{r batch-variable, message=FALSE, warning=FALSE}
-# Crear variable de batch combinando secuenciador, protocolo y tipo de lectura
+# Se define el batch como la COMBINACIÓN secuenciador x protocolo, las dos variables
+# técnicas que más separan en el PCA. interaction(drop=TRUE) elimina combinaciones vacías.
 batch <- interaction(meta$SequencerSerial, meta$LibraryProtocol, drop=TRUE)
 
 table(batch)
 ```
 
 ```{r correccion-batch, message=FALSE, warning=FALSE}
-# Corrección de batch SOLO para visualización.
-# NOTA: Los datos guardados para limma son expr_log2 (sin corregir),
-# porque el batch se modela explícitamente en el diseño de lmFit.
-# Usar expr_batch_corrected como input de lmFit sería doble-corrección.
+# Corrección de batch SOLO para visualización (ver el PCA "limpio").
+# Los datos que se guardan para limma son expr_log2 (SIN corregir), porque en el
+# DEA el batch se modela explícitamente en el diseño de lmFit. Usar la matriz ya
+# corregida como input de lmFit sería una DOBLE corrección (incorrecto).
 expr_batch_corrected <- removeBatchEffect(
   expr_log2,
   batch = batch
@@ -193,6 +231,8 @@ expr_batch_corrected <- removeBatchEffect(
 ```
 
 ```{r pca-despues-correccion, message=FALSE, warning=FALSE}
+# Se repite el PCA sobre la matriz corregida para comprobar que el efecto técnico
+# desaparece (los colores ya no deberían formar grupos separados).
 set.seed(123)
 pca <- prcomp_irlba(t(expr_batch_corrected), n = 10)
 
@@ -222,9 +262,9 @@ ggplot(pca_df, aes(PC1, PC2, color = ReadString)) +
 ```
 
 ```{r guardar-datos, message=FALSE, warning=FALSE}
-# Guardamos expr_log2 (SIN corrección de batch) para el análisis DE.
-# El batch se controlará incluyéndolo en el modelo lineal de limma,
-# lo que es metodológicamente más correcto que pre-corregirlo.
+# Se guarda expr_log2 (SIN corrección de batch) para el análisis DE.
+# El batch se controlará incluyéndolo en el modelo lineal de limma (paso 02),
+# lo que es metodológicamente más correcto que pre-corregir la matriz.
 dir.create("data/processed", recursive = TRUE, showWarnings = FALSE)
 
 saveRDS(expr_log2, "data/processed/expr_for_limma.rds")
@@ -232,5 +272,6 @@ saveRDS(meta,      "data/processed/meta_for_limma.rds")
 ```
 
 ```{r session-info}
+# Versiones de R y paquetes
 sessionInfo()
 ```
