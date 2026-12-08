@@ -1,0 +1,39 @@
+# TFM: modelos profundos de supervivencia y actividades de factores de transcripción
+
+*Benchmarking deep survival models and transcription factor activity representations for cross-platform breast cancer prognosis.*
+Trabajo Fin de Máster, Máster en Inteligencia Artificial (Universidade da Coruña).
+
+El código del TFG queda en la raíz del repositorio, fijado con el tag `tfg-v1.0`. Todo el trabajo del TFM vive en esta carpeta.
+
+## Estructura
+
+| Carpeta | Contenido |
+|---|---|
+| `00_data/` | Datos descargados y copias fijas del conocimiento previo. **Fuera de git**, salvo `MANIFEST.tsv` |
+| `01_discovery/` | Armonización, mapeo de genes, universo común e inferencia de actividades de TF |
+| `02_internal_val/` | Validación cruzada anidada en SCAN-B |
+| `03_external_val/` | Validación externa en METABRIC y TCGA-BRCA |
+| `04_report/` | Tablas agregadas y figuras para la memoria |
+| `src/` | Código compartido por los scripts |
+| `docs/` | Plan de análisis y notas |
+| `config.yaml` | Rutas, versión de cada dataset y semillas |
+
+El repositorio es público. A GitHub solo llegan código, el manifiesto y tablas agregadas. Los modelos entrenados y cualquier resultado a nivel de paciente quedan fuera de git: estos últimos se guardan siempre en una carpeta `private/`.
+
+## Configuración
+
+Todos los scripts leen `config.yaml` a través de `src/config.py` y escriben en el log las versiones que usan. Para comprobar la configuración:
+
+```bash
+python tfm/src/config.py
+```
+
+Si los datos están en otra ruta (por ejemplo, en el CESGA), se indica con la variable de entorno `TFM_DATA_DIR`.
+
+## Procedencia
+
+Para cada fichero derivado, qué script lo genera y a partir de qué fuente.
+
+| Fichero derivado | Script | Fuente |
+|---|---|---|
+| | | |

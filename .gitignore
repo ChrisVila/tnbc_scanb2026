@@ -20,3 +20,35 @@ data/
 Thumbs.db
 *.pdf
 TESTEO.R
+
+# ---------------------------------------------------------------- TFM
+# El repo es público: a GitHub solo llegan código, el manifiesto y tablas agregadas.
+
+# Datos y snapshots fuera de git
+tfm/00_data/*
+!tfm/00_data/MANIFEST.tsv
+!tfm/00_data/.gitkeep
+
+# Modelos entrenados
+*.pt
+*.pth
+*.ckpt
+*.joblib
+*.pkl
+*.h5
+*.parquet
+tfm/**/models/
+
+# Resultados a nivel de paciente: van siempre en una carpeta private/
+tfm/**/private/
+
+# Logs de ejecución y de trabajos del CESGA
+*.log
+tfm/**/logs/
+slurm-*.out
+
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/

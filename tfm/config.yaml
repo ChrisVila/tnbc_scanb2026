@@ -1,0 +1,56 @@
+# Configuración única del TFM. Todos los scripts la leen con tfm/src/config.py
+# y escriben en el log las versiones que usan.
+#
+# Las rutas son relativas a la carpeta tfm/. La variable de entorno
+# TFM_DATA_DIR sustituye a paths.data si los datos están en otro sitio
+# (por ejemplo, en el CESGA).
+
+paths:
+  data: 00_data
+  discovery: 01_discovery
+  internal_val: 02_internal_val
+  external_val: 03_external_val
+  report: 04_report
+
+datasets:
+  scanb:
+    source: Mendeley Data, Staaf et al. 2022
+    doi: 10.17632/yzxtxn4nmd.3
+    version: "3"
+    expression: scanb/SCANB.9206.mymatrix.txt        # FPKM sin ajustar
+    clinical: scanb/Supplementary Data Table 1 - 2023-01-13.xlsx
+    clinical_sheet: SCANB.9206
+    clinical_version: "2023-01-13"
+    gene_annotation: scanb/Gene.ID.ann.txt
+    genome_annotation: GENCODE v27
+
+  metabric:
+    source: cBioPortal, estudio brca_metabric (datahub)
+    version: brca_metabric
+    downloaded: "2026-10-27"
+    expression: metabric/data_mrna_illumina_microarray.txt
+    clinical_patient: metabric/data_clinical_patient.txt
+    clinical_sample: metabric/data_clinical_sample.txt
+
+  tcga_brca:
+    source: NCI GDC, STAR - Counts (fpkm_unstranded), Primary Tumor
+    version: GDC Data Release 46.0
+    downloaded: "2026-10-27"
+    expression_dir: tcga_brca/gdc_star_counts
+    expression_manifest: tcga_brca/gdc_star_counts_manifest.tsv
+    expression_unit: fpkm_unstranded
+    genome_annotation: GENCODE v36
+    clinical: tcga_brca/TCGA-CDR-SupplementalTableS1.xlsx   # Liu et al. 2018
+    clinical_sheet: TCGA-CDR
+
+  # Conocimiento previo: se descarga y se fija en el issue #23.
+  collectri:
+    source: decoupler, red CollecTRI
+    version: null
+  hgnc:
+    source: HGNC, tabla de símbolos aprobados
+    version: null
+
+seeds:
+  reproducibility: 2026               # particiones de CV, bootstrap, imputación
+  models: [101, 202, 303, 404, 505]   # semillas de DeepSurv y RSF (plan, sección 5)
