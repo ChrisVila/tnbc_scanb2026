@@ -13,12 +13,17 @@ paths:
   report: 04_report
 
 datasets:
+  # Versiones fijadas: download_data.py descarga exactamente estas y se para
+  # si la fuente ya no las sirve. La fecha y el SHA-256 de cada fichero
+  # quedan en 00_data/MANIFEST.tsv.
   scanb:
     source: Mendeley Data, Staaf et al. 2022
     doi: 10.17632/yzxtxn4nmd.3
+    mendeley_id: yzxtxn4nmd
     version: "3"
     expression: scanb/SCANB.9206.mymatrix.txt        # FPKM sin ajustar
     clinical: scanb/Supplementary Data Table 1 - 2023-01-13.xlsx
+    clinical_readme: scanb/README Supplementary Data Table 1 - 2023-01-13.txt
     clinical_sheet: SCANB.9206
     clinical_version: "2023-01-13"
     gene_annotation: scanb/Gene.ID.ann.txt
@@ -26,30 +31,40 @@ datasets:
 
   metabric:
     source: cBioPortal, estudio brca_metabric (datahub)
-    version: brca_metabric
-    downloaded: "2026-10-27"
+    version: 86690e1ed9752b1dcd50b5657f5f05eafa4b6b78   # commit del datahub
     expression: metabric/data_mrna_illumina_microarray.txt
     clinical_patient: metabric/data_clinical_patient.txt
     clinical_sample: metabric/data_clinical_sample.txt
+    license: metabric/LICENSE                             # ODbL
 
   tcga_brca:
     source: NCI GDC, STAR - Counts (fpkm_unstranded), Primary Tumor
     version: GDC Data Release 46.0
-    downloaded: "2026-10-27"
+    gdc_release: "46.0"
     expression_dir: tcga_brca/gdc_star_counts
     expression_manifest: tcga_brca/gdc_star_counts_manifest.tsv
     expression_unit: fpkm_unstranded
     genome_annotation: GENCODE v36
     clinical: tcga_brca/TCGA-CDR-SupplementalTableS1.xlsx   # Liu et al. 2018
+    clinical_file_id: 1b5f413e-a8d1-4d10-92eb-7c4ae739ed81
+    clinical_md5: a4591b2dcee39591f59e5e25a6ce75fa         # el GDC no lo publica en /files
+    clinical_size: 2945129
     clinical_sheet: TCGA-CDR
 
-  # Conocimiento previo: se descarga y se fija en el issue #23.
+  # Conocimiento previo
   collectri:
-    source: decoupler, red CollecTRI
-    version: null
+    source: CollecTRI (Müller-Dott et al. 2023) a través de decoupler
+    version: Zenodo 8192729 (v2.0), decoupler 2.2.0
+    zenodo_record: "8192729"
+    decoupler: 2.2.0
+    raw: collectri/CollecTRI_regulons.csv      # fichero de Zenodo que lee decoupler
+    network: collectri/collectri_human.tsv     # salida de dc.op.collectri(organism="human")
+
   hgnc:
-    source: HGNC, tabla de símbolos aprobados
-    version: null
+    source: HGNC, tabla completa de símbolos aprobados (archivo mensual)
+    version: "2026-12-01"
+    url: https://storage.googleapis.com/public-download-files/hgnc/archive/archive/monthly/tsv/hgnc_complete_set_2026-12-01.txt
+    table: hgnc/hgnc_complete_set_2026-12-01.txt
 
 seeds:
   reproducibility: 2026               # particiones de CV, bootstrap, imputación
