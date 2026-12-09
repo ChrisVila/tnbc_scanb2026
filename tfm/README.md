@@ -36,4 +36,8 @@ Para cada fichero derivado, qué script lo genera y a partir de qué fuente.
 
 | Fichero derivado | Script | Fuente |
 |---|---|---|
-| | | |
+| `00_data/MANIFEST.tsv` | `src/download_data.py` | Mendeley, datahub de cBioPortal, GDC, Zenodo y HGNC, con las versiones de `config.yaml` |
+| `00_data/tcga_brca/gdc_star_counts_manifest.tsv` | `src/download_data.py` | API del GDC (STAR - Counts, Primary Tumor) |
+| `00_data/collectri/collectri_human.tsv` | `src/download_data.py` | `dc.op.collectri(organism="human")` de decoupler sobre Zenodo 8192729 |
+| `01_discovery/genes/mapeo_<cohorte>.tsv`, `resumen_mapeo.tsv` | `src/build_gene_universe.py` | Expresión de cada cohorte y tabla de HGNC |
+| `01_discovery/genes/universo_comun.txt`, `resumen_universo.tsv`, `collectri_simbolos.tsv`, `collectri_dianas.tsv` | `src/build_gene_universe.py` | Mapeo de las tres cohortes, CollecTRI y HGNC |
