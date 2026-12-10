@@ -142,23 +142,29 @@ def scanb(d):
 
 # ---------------------------------------------------------------- METABRIC
 
+def datahub(d, commit, estudio, relativo):
+    """Descarga un fichero del cBioPortal datahub en un commit fijado.
+
+    Los ficheros grandes están en Git LFS: el puntero da su SHA-256 y su tamaño,
+    y el contenido se baja de media.githubusercontent.com en ese mismo commit.
+    """
+    version = f"cBioPortal datahub {commit}"
+    ruta = f"public/{estudio}/{Path(relativo).name}"
+    raw = f"https://raw.githubusercontent.com/cBioPortal/datahub/{commit}/{ruta}"
+    r = requests.get(raw, headers=CABECERAS, timeout=120)
+    r.raise_for_status()
+    if r.content.startswith(b"version https://git-lfs"):
+        puntero = dict(linea.split(" ", 1) for linea in r.text.splitlines() if " " in linea)
+        media = f"https://media.githubusercontent.com/media/cBioPortal/datahub/{commit}/{ruta}"
+        return d.fichero(media, relativo, version,
+                         sha256=puntero["oid"].removeprefix("sha256:"), size=puntero["size"])
+    return d.fichero(raw, relativo, version)
+
+
 def metabric(d):
     ds = d.cfg["datasets"]["metabric"]
-    commit = ds["version"]
-    version = f"cBioPortal datahub {commit}"
     for clave in ("expression", "clinical_patient", "clinical_sample", "license"):
-        ruta = f"public/brca_metabric/{Path(ds[clave]).name}"
-        raw = f"https://raw.githubusercontent.com/cBioPortal/datahub/{commit}/{ruta}"
-        r = requests.get(raw, headers=CABECERAS, timeout=120)
-        r.raise_for_status()
-        if r.content.startswith(b"version https://git-lfs"):
-            # Fichero en Git LFS: el puntero da su SHA-256 y su tamaño
-            puntero = dict(linea.split(" ", 1) for linea in r.text.splitlines() if " " in linea)
-            media = f"https://media.githubusercontent.com/media/cBioPortal/datahub/{commit}/{ruta}"
-            d.anotar(d.fichero(media, ds[clave], version,
-                               sha256=puntero["oid"].removeprefix("sha256:"), size=puntero["size"]))
-        else:
-            d.anotar(d.fichero(raw, ds[clave], version))
+        d.anotar(datahub(d, ds["version"], "brca_metabric", ds[clave]))
 
 
 # ---------------------------------------------------------------- TCGA-BRCA
@@ -180,6 +186,13 @@ def tcga(d):
     d.anotar(d.fichero(f"{GDC}/data/{ds['clinical_file_id']}", ds["clinical"], version,
                        md5=ds["clinical_md5"], size=ds["clinical_size"]))
 
+    # Covariables que el CDR no trae (T, N, ER, PR, HER2, tratamiento, FFPE y
+    # PAM50), de cBioPortal en el mismo commit del datahub que METABRIC
+    cbio = ds["cbioportal"]
+    for estudio, ficheros in cbio["files"].items():
+        for relativo in ficheros:
+            d.anotar(datahub(d, cbio["commit"], estudio, relativo))
+
     # Expresión: STAR - Counts abiertos de tumores primarios
     filtros = {"op": "and", "content": [
         {"op": "=", "content": {"field": "cases.project.project_id", "value": "TCGA-BRCA"}},
@@ -190,21 +203,24 @@ def tcga(d):
     ]}
     consulta = {"filters": filtros, "format": "JSON", "size": "5000",
                 "fields": "file_id,file_name,md5sum,file_size,cases.submitter_id,"
-                          "cases.samples.submitter_id,cases.samples.sample_type"}
+                          "cases.samples.submitter_id,cases.samples.sample_type,"
+                          "cases.samples.portions.analytes.aliquots.submitter_id"}
     r = requests.post(f"{GDC}/files", json=consulta, headers=CABECERAS, timeout=300)
     r.raise_for_status()
     filas = []
     for h in r.json()["data"]["hits"]:
         caso, muestra = h["cases"][0], h["cases"][0]["samples"][0]
+        # La alícuota distingue los ficheros de una misma muestra secuenciada dos veces
+        alicuota = muestra["portions"][0]["analytes"][0]["aliquots"][0]["submitter_id"]
         filas.append([h["file_id"], h["file_name"], h["md5sum"], str(h["file_size"]),
-                      caso["submitter_id"], muestra["submitter_id"], muestra["sample_type"]])
+                      caso["submitter_id"], muestra["submitter_id"], muestra["sample_type"], alicuota])
     filas.sort()
     listado = d.dir / ds["expression_manifest"]
     listado.parent.mkdir(parents=True, exist_ok=True)
     with open(listado, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(f"# GDC {release}\n")
         fh.write("file_id\tfile_name\tmd5sum\tfile_size\tcase_submitter_id\t"
-                 "sample_submitter_id\tsample_type\n")
+                 "sample_submitter_id\tsample_type\taliquot_submitter_id\n")
         fh.writelines("\t".join(f) + "\n" for f in filas)
     d.anotar(d.generado(ds["expression_manifest"], f"{GDC}/files (consulta STAR - Counts, Primary Tumor)", version))
     print(f"{version}: {len(filas)} ficheros STAR - Counts", flush=True)

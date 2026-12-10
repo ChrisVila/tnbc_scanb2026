@@ -38,7 +38,7 @@ datasets:
     license: metabric/LICENSE                             # ODbL
 
   tcga_brca:
-    source: NCI GDC, STAR - Counts (fpkm_unstranded), Primary Tumor
+    source: NCI GDC, STAR - Counts (fpkm_unstranded), Primary Tumor; covariables de cBioPortal
     version: GDC Data Release 46.0
     gdc_release: "46.0"
     expression_dir: tcga_brca/gdc_star_counts
@@ -50,6 +50,17 @@ datasets:
     clinical_md5: a4591b2dcee39591f59e5e25a6ce75fa         # el GDC no lo publica en /files
     clinical_size: 2945129
     clinical_sheet: TCGA-CDR
+    # Covariables que el CDR no trae (T, N, ER, PR, HER2, tratamiento y FFPE en
+    # brca_tcga; PAM50 del consorcio en la PanCancer Atlas). Mismo commit del
+    # datahub que METABRIC.
+    cbioportal:
+      commit: 86690e1ed9752b1dcd50b5657f5f05eafa4b6b78
+      files:
+        brca_tcga:
+          - tcga_brca/cbioportal/brca_tcga/data_clinical_patient.txt
+          - tcga_brca/cbioportal/brca_tcga/data_clinical_sample.txt
+        brca_tcga_pan_can_atlas_2018:
+          - tcga_brca/cbioportal/brca_tcga_pan_can_atlas_2018/data_clinical_patient.txt
 
   # Conocimiento previo
   collectri:

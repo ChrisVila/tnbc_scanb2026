@@ -41,3 +41,5 @@ Para cada fichero derivado, qué script lo genera y a partir de qué fuente.
 | `00_data/collectri/collectri_human.tsv` | `src/download_data.py` | `dc.op.collectri(organism="human")` de decoupler sobre Zenodo 8192729 |
 | `01_discovery/genes/mapeo_<cohorte>.tsv`, `resumen_mapeo.tsv` | `src/build_gene_universe.py` | Expresión de cada cohorte y tabla de HGNC |
 | `01_discovery/genes/universo_comun.txt`, `resumen_universo.tsv`, `collectri_simbolos.tsv`, `collectri_dianas.tsv` | `src/build_gene_universe.py` | Mapeo de las tres cohortes, CollecTRI y HGNC |
+| `01_discovery/private/clinica_<cohorte>.tsv` (fuera de git) | `src/build_clinical.py` | Clínica de SCAN-B, METABRIC y TCGA-BRCA (CDR y cBioPortal) |
+| `04_report/hombres_excluidos.tsv`, `disponibilidad_covariables.tsv`, `composicion_cohortes.tsv`, `eventos_10_anos.tsv` | `src/build_clinical.py` | Tablas `clinica_<cohorte>.tsv` y, para el sexo en SCAN-B, su expresión |

@@ -162,6 +162,19 @@ def tcga_clinical(cfg, verificar=False):
     return pd.read_excel(snapshot(cfg, ds["clinical"], verificar), sheet_name=ds["clinical_sheet"])
 
 
+def tcga_cbioportal(cfg, verificar=False):
+    """Tablas clínicas de cBioPortal para TCGA-BRCA, por estudio y fichero.
+
+    Devuelve un dict {"brca_tcga/data_clinical_patient": tabla, ...}.
+    """
+    tablas = {}
+    for estudio, ficheros in cfg["datasets"]["tcga_brca"]["cbioportal"]["files"].items():
+        for relativo in ficheros:
+            nombre = f"{estudio}/{Path(relativo).stem}"
+            tablas[nombre] = pd.read_csv(snapshot(cfg, relativo, verificar), sep="	", comment="#")
+    return tablas
+
+
 # ---------------------------------------------------------------- conocimiento previo
 
 def collectri(cfg, verificar=False):

@@ -1,0 +1,7 @@
+cohorte	grupo	pacientes	muertes_10a	seguimiento_mediano_anos_corte10	endpoint_especifico	pacientes_especifico	eventos_especifico_10a
+scanb	todas	6607	997	7.1	BCFi	5925	305
+scanb	basal	573	144	7.3	BCFi	517	69
+metabric	todas	1980	760	10.0	muerte por cáncer de mama	1979	515
+metabric	basal	209	101	10.0	muerte por cáncer de mama	209	80
+tcga_brca	todas	1081	138	2.6	DSS (CDR)	1062	78
+tcga_brca	basal	171	21	2.6	DSS (CDR)	167	14
