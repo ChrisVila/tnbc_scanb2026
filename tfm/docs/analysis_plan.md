@@ -1,0 +1,108 @@
+# Pre-specified analysis plan
+
+**TFM:** Benchmarking deep survival models and transcription factor activity representations for cross-platform breast cancer prognosis
+**Student:** Christian Sendón Villar. **Supervisor:** Carlos Fernández Lozano.
+
+**Status:** draft v0.1. The plan is frozen with a tagged commit (`tfm-plan-v1.0`) at the end of sprint 1, once the data checks have confirmed sample sizes and covariate availability. Sprint 1 decisions use data availability only, never survival outcomes. Any change after freezing is logged in the changelog at the end of this file with date and reason, and its results are labelled exploratory.
+
+## 1. Questions and hypotheses
+
+- **H1 (primary).** In an external cohort measured on a different platform (METABRIC), a survival model built on TF activities discriminates better than the same model built on gene expression.
+- **H2.** Non-linear models (random survival forest, DeepSurv) improve on penalised Cox for each representation.
+- **H3.** TF activities show a smaller generalisation gap (internal minus external performance) than gene expression.
+- **H4.** Molecular representations add discrimination over clinical variables and PAM50 subtype.
+
+A null result on H1 is a valid outcome and is reported as such.
+
+## 2. Data
+
+| Cohort | Source and version | Platform and scale | Analysis set | OS deaths within 10 years | Role |
+|---|---|---|---|---|---|
+| SCAN-B | Staaf et al. 2022 Mendeley release, gene-level FPKM unadjusted (`SCANB.9206`), clinical table version 2023-01-13 | RNA-seq, log2(FPKM + 1) | Follow-up cohort, one sample per patient: 6,657 patients | 1,010 | Training and internal validation |
+| METABRIC | cBioPortal `brca_metabric`, snapshot dated at download | Illumina HT-12 microarray, log2 intensity (not transformed again) | Patients with expression and OS: about 1,980 | 760 | Primary external validation (change of platform) |
+| TCGA-BRCA | GDC data release recorded at download, STAR counts `fpkm_unstranded`, endpoints from the TCGA Clinical Data Resource | RNA-seq, log2(FPKM + 1) | Primary tumours, one per patient: about 1,070 | 138 | Secondary external validation (change of cohort), descriptive |
+
+- **Unit of analysis.** SCAN-B has 8,906 samples with OS, but they come from 7,602 patients, because 1,015 patients contribute more than one sample. Counting samples would inflate sample size and events and could place the same patient in training and test data. The analysis uses the curated follow-up cohort of Staaf et al. 2022, which keeps one sample per patient. A check stops the pipeline if any patient appears twice in any cohort.
+- **Sources.** All inputs are downloaded by the student from the original sources in the table, with the full expression profile of each cohort. TF activities are computed within this project (section 3).
+- **Snapshots.** Every downloaded dataset and every prior knowledge resource (CollecTRI network, HGNC symbol table) is saved at first download, with file, URL, version, date and SHA-256 recorded in `tfm/00_data/MANIFEST.tsv`. Loaders read the snapshot and stop with an error if it is missing. Live downloads only run with an explicit option and log the date and hash of what was downloaded.
+- **Scale.** The pseudocount of the log transform is 1 in every cohort. `assert_scale()` checks each matrix at load time: log2 data must have a maximum below 25, and METABRIC must not be log-transformed twice.
+
+**Gene identifiers.** All cohorts are mapped to HGNC approved symbols with the HGNC snapshot (Ensembl IDs without version in SCAN-B and TCGA-BRCA, symbols and Entrez IDs in METABRIC). When several features map to the same symbol, the one with the highest variance in that cohort is kept. Each cohort reports input, mapped, unmapped and collapsed feature counts, and no feature is dropped silently. The common gene universe is the intersection of the three mapped sets.
+
+**Platforms and batches.** Cohorts are never pooled. Each gene is standardised (z-score) within each cohort. Reference-batch ComBat with SCAN-B as reference is a sensitivity analysis. PCA coloured by cohort is shown before and after harmonisation, so the effect of the correction is measured against the raw data. Known within-cohort batch variables (SCAN-B sequencer and library protocol, METABRIC sub-cohort, TCGA-BRCA tissue source site) are checked against the first principal components and reported, but not used as model inputs.
+
+**Clinical covariates.** Proposed harmonised set, confirmed in sprint 1 from availability only: age, T category, nodal status (N0 versus N+) and ER status. Grade is left out because no TCGA-BRCA patient has it recorded. Grade and treatment enter a SCAN-B to METABRIC sensitivity analysis. PAM50 uses the calls provided with each cohort (single sample predictor in SCAN-B, centroid-based in METABRIC, consortium calls in TCGA-BRCA), a known source of heterogeneity.
+
+**Missing values.** Imputation is fitted on training data only (training folds, then the whole SCAN-B follow-up cohort for the final models) and applied unchanged to test folds and external cohorts. The percentage of missing values per covariate and cohort is reported.
+
+## 3. Representations
+
+- **R0:** clinical covariates. **R0 + PAM50:** clinical covariates and subtype.
+- **R1:** gene expression on the common universe, plus R0.
+- **R2:** TF activities, plus R0. Inferred with decoupler (univariate linear model) and the CollecTRI snapshot on the within-cohort standardised expression restricted to the common universe, with at least 5 targets per TF. Using the same universe in every cohort keeps the activity scores on comparable scales.
+- **Controls.** (a) Dimension-matched expression: the k most variable genes in the training data, with k equal to the number of TFs. (b) Shuffled regulons: CollecTRI with targets permuted, keeping regulon size and sign, and activities recomputed with the same method. Together they separate the effect of reducing dimensionality from the effect of the regulatory prior.
+- Model inputs for R1, R2 and the controls are standardised within each cohort. For each external cohort, the fraction of values outside the training range is reported per feature, so that any truncation of extreme values is measured rather than assumed.
+
+## 4. Models
+
+| Model | Implementation | Inputs | Hyperparameters tuned |
+|---|---|---|---|
+| Cox | lifelines, cross-checked with R `survival` | R0, R0 + PAM50 | none |
+| Elastic-net Cox | scikit-survival `CoxnetSurvivalAnalysis`, clinical covariates unpenalised (`penalty_factor` 0) | R1, R2, controls | l1_ratio {0.1, 0.5, 0.9}, alpha path |
+| Random survival forest | scikit-survival | R1, R2 | min_samples_leaf {10, 20, 50}, max_features {sqrt, 0.1}, 500 trees |
+| DeepSurv | pycox `CoxPH` | R1, R2 | layers {1, 2}, units {64, 128, 256}, dropout {0.1, 0.3}, learning rate {1e-3, 1e-4}, weight decay {1e-4, 1e-3} |
+
+Clinical covariates are left unpenalised so that the adjustment for them is complete and the penalty only shrinks the molecular features. If the best value of a hyperparameter lies at the edge of its grid, the grid is extended before the value is accepted. Every hyperparameter value fixed in code records where it came from (script, data split and objective).
+
+## 5. Validation design
+
+- **Layout.** All thesis work lives under `tfm/` in the project repository, which also holds the bachelor thesis code at its tagged final state. Inside `tfm/`: `00_data`, `01_discovery`, `02_internal_val`, `03_external_val`, `04_report`, with a single `tfm/config.yaml` holding paths, dataset versions and seeds. Every script reads it and logs the versions in use. External validation is run at every major iteration, not only at the end. The repository is public, so no patient-level data or result is ever committed.
+- **Internal validation.** Nested cross-validation in SCAN-B: 5 outer folds stratified by event, 3 inner folds for tuning, reproducibility seed fixed in `config.yaml`. Scaling, imputation, gene filters and feature selection are fitted inside training folds only.
+- **Final models.** Retrained on the whole SCAN-B follow-up cohort with hyperparameters tuned by cross-validation on it. DeepSurv early stopping uses a 15% validation split of SCAN-B, never a test fold or an external cohort.
+- **External validation.** Final models are saved with a hash before the external cohorts are scored. Each external cohort is scored once. Anything changed after that point is exploratory.
+- **Seeds.** DeepSurv and the random survival forest are trained with 5 seeds, distinct from the reproducibility seed. Metrics are reported as mean, standard deviation and 95% CI across seeds, never as the best run. The per-patient risk scores of every seed are saved for paired tests. Each checkpoint carries a sidecar file with seeds, epochs, hash and selection criterion.
+
+## 6. Endpoints and metrics
+
+- **Primary endpoint:** overall survival, administratively censored at 10 years in every cohort. It is the only endpoint shared by the three cohorts and does not change after results are seen.
+- **Secondary endpoint (exploratory):** breast cancer specific survival in SCAN-B (BCFi, 306 events in the follow-up cohort) and METABRIC (deaths from the disease, 515 within 10 years).
+- **Primary metric:** Uno's C-index with τ = 10 years (Uno et al. 2011), chosen because censoring differs strongly between cohorts.
+- **Secondary metrics:** Harrell's C-index, time-dependent AUC at 5 years, and integrated Brier score over 0 to 8 years in SCAN-B and METABRIC and over 0 to 5 years in TCGA-BRCA.
+- **Uncertainty:** 1,000 bootstrap resamples of patients with a fixed seed. Comparisons between models use the same resamples for both models (paired bootstrap).
+
+## 7. Primary comparison, success criteria and power
+
+- **Primary comparison.** In METABRIC, ΔC = C(R2) minus C(R1), both with elastic-net Cox and R0, with a paired bootstrap 95% CI. No multiplicity correction applies, as it is the only confirmatory test.
+- **Success.** The lower limit of the CI is above 0.
+- **Pre-committed negative result.** If the CI includes 0, the conclusion is that there is no evidence that TF activities improve cross-platform prediction, and other model families are not searched for a positive result. If the upper limit is below 0, gene expression is better.
+- **Rough power.** METABRIC has 760 deaths within 10 years. With the heuristic SE(C) ≈ √(C(1 − C)/events) ≈ 0.017 at C = 0.70 and a correlation of 0.8 to 0.9 between the two models, the paired SE is 0.007 to 0.011 and the minimum detectable ΔC is about 0.02 to 0.03 (two-sided α = 0.05, power 0.8). Smaller differences are reported as not detectable with this cohort. The estimate is recomputed by bootstrap on the sprint 2 baselines.
+- **TCGA-BRCA and subgroups.** With 138 deaths within 10 years, the C-index in TCGA-BRCA has a standard error around 0.04, so the change-of-cohort estimate is descriptive. The basal-like subgroup is reported descriptively in SCAN-B (144 deaths) and METABRIC (103 within 10 years) and is not evaluated in TCGA-BRCA (26 deaths).
+
+## 8. Secondary analyses and multiplicity
+
+The secondary family covers the three model families (elastic-net Cox, random survival forest, DeepSurv) by representation (R1, R2 and the controls) and cohort (SCAN-B cross-validation, METABRIC, TCGA-BRCA), plus the generalisation gap, the added value over R0 + PAM50, breast cancer specific survival and the basal-like subgroup. All results are reported with bootstrap CIs and next to the simple baselines (R0, R0 + PAM50, controls) in the same table, so that no gain is claimed against a weak reference only. If p-values are reported for this family, Benjamini-Hochberg is applied once to the whole family at q = 0.05. The tests share patients and are positively dependent, a setting covered by Benjamini and Yekutieli (2001).
+
+## 9. Sensitivity analyses (declared in advance)
+
+1. Harmonisation: within-cohort z-score versus reference-batch ComBat.
+2. Horizon: τ = 5 versus 10 years.
+3. Gene universe: full common universe versus the 5,000 most variable genes, selected in training data.
+4. Grade and treatment added to the clinical covariates, SCAN-B to METABRIC only.
+5. Tumour cellularity in METABRIC.
+6. Minimum regulon size of 5 versus 10 targets.
+
+## 10. Model assumptions
+
+Proportional hazards for the reference Cox models are checked with R `survival::cox.zph`, fitting `coxph` with `x = TRUE` and `model = TRUE` so that the check cannot fail silently. A time-dependent effect is expected, as in the bachelor thesis. The C-index remains a valid measure of discrimination, and any violation is reported. DeepSurv also assumes proportional hazards, while the random survival forest does not.
+
+## 11. Reproducibility
+
+Pinned environment (`environment.yml` and `pip freeze` committed), seeds in `config.yaml`, snapshot manifest with SHA-256, a provenance table in `tfm/README.md` stating which script produces each derived file, and checkpoint sidecars.
+
+## 12. Review before results are final
+
+After the first iteration that produces the thesis numbers, the results are reviewed from a statistical, a bioinformatic and a clinical perspective. The draft thesis then gets a separate writing review.
+
+## Changelog
+
+- v0.1: initial draft.
