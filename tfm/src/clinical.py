@@ -5,8 +5,8 @@ le corresponde y las mismas variables en las tres:
 
     cohorte, paciente, muestra
     os_anos, os_evento        supervivencia global, censura administrativa a 10 años
-    esp_anos, esp_evento      endpoint específico (BCFi en SCAN-B, muerte por la
-                              enfermedad en METABRIC, DSS en TCGA)
+    rec_anos, rec_evento      endpoint secundario de recaída, con la misma censura (#26):
+                              BCFi en SCAN-B, RFS en METABRIC y PFI del CDR en TCGA
     edad, t_cat, tamano_mm, ganglios, er, her2, grado, quimio, endocrina, pam50, sexo
 
 Valores: t_cat T1-T4; ganglios N0/N+; er y her2 Positivo/Negativo; quimio y
@@ -26,7 +26,7 @@ import data
 
 HORIZONTE = 10.0          # años, censura administrativa
 DIAS_ANO = 365.25
-COLUMNAS = ["cohorte", "paciente", "muestra", "os_anos", "os_evento", "esp_anos", "esp_evento",
+COLUMNAS = ["cohorte", "paciente", "muestra", "os_anos", "os_evento", "rec_anos", "rec_evento",
             "edad", "t_cat", "tamano_mm", "ganglios", "er", "her2", "grado",
             "quimio", "endocrina", "pam50", "sexo", "puntuacion_y"]
 COVARIABLES = ["edad", "t_cat", "tamano_mm", "ganglios", "er", "her2", "grado",
@@ -34,9 +34,12 @@ COVARIABLES = ["edad", "t_cat", "tamano_mm", "ganglios", "er", "her2", "grado",
 # Conjunto principal de covariables clínicas (#25, decidido solo por disponibilidad).
 # HER2 entra porque consta en más del 97 % en SCAN-B y METABRIC, el par de la
 # comparación principal; en TCGA se imputa con el modelo ajustado en SCAN-B.
+# HER2 es IHC/ISH en SCAN-B y TCGA, y amplificación de ERBB2 por SNP6 en METABRIC
+# (el HER2_STATUS de cBioPortal sale de la expresión de ERBB2 del propio array, #26).
 COVARIABLES_PRINCIPALES = ["edad", "t_cat", "ganglios", "er", "her2"]
-ENDPOINT_ESPECIFICO = {"scanb": "BCFi", "metabric": "muerte por cáncer de mama",
-                       "tcga_brca": "DSS (CDR)"}
+# Endpoint secundario de recaída (#26). Lo que los separa está en el plan de análisis.
+ENDPOINT_RECAIDA = {"scanb": "BCFi", "metabric": "RFS (cBioPortal)", "tcga_brca": "PFI (CDR)"}
+PAM50 = ["LumA", "LumB", "Her2", "Basal", "Normal"]
 
 # Genes del cromosoma Y fuera de las regiones pseudoautosómicas, que solo se
 # expresan en hombres. Umbral sobre la media de log2(FPKM + 1), calibrado en
@@ -70,6 +73,12 @@ def censurar(tiempo, evento, horizonte=HORIZONTE):
     falta = tiempo.isna() | evento.isna()
     nuevo = ((evento == 1) & (tiempo <= horizonte)).astype(float).mask(falta)
     return tiempo.clip(upper=horizonte).mask(falta), nuevo
+
+
+def her2_por_amplificacion(gistic):
+    """HER2 Positivo si ERBB2 está amplificado (GISTIC = 2); la ganancia (1) no cuenta."""
+    g = pd.to_numeric(gistic, errors="coerce")
+    return pd.Series(np.where(g == 2, "Positivo", "Negativo"), index=g.index).where(g.notna(), None)
 
 
 def t_desde_tamano(mm):
@@ -151,14 +160,14 @@ def scanb(cfg):
     c = c[c["OS_days"].notna()]
     edad = [col for col in c.columns if col.startswith("Age")][0]
     os_t, os_e = censurar(c["OS_days"] / DIAS_ANO, c["OS_event"])
-    esp_t, esp_e = censurar(c["BCFi_days"] / DIAS_ANO, c["BCFi_event"])
+    rec_t, rec_e = censurar(c["BCFi_days"] / DIAS_ANO, c["BCFi_event"])
     trat = c["TreatGroup"].astype("object")
     y = puntuacion_y(data.scanb_expression(cfg)).reindex(c["GEX.assay"]).to_numpy()
     t = pd.DataFrame({
         "cohorte": "scanb",
         "paciente": c["Patient"],
         "muestra": c["GEX.assay"],
-        "os_anos": os_t, "os_evento": os_e, "esp_anos": esp_t, "esp_evento": esp_e,
+        "os_anos": os_t, "os_evento": os_e, "rec_anos": rec_t, "rec_evento": rec_e,
         "edad": edad_tramo(c[edad]).to_numpy(),               # ya viene como límite del tramo
         "t_cat": t_desde_tamano(c["Size.mm"]),                 # misma regla que METABRIC
         "tamano_mm": pd.to_numeric(c["Size.mm"], errors="coerce"),
@@ -169,7 +178,7 @@ def scanb(cfg):
         "quimio": trat.map(lambda x: None if pd.isna(x) else ("Sí" if "Chemo" in x else "No")),
         "endocrina": trat.map(lambda x: None if pd.isna(x) else ("Sí" if "Endo" in x else "No")),
         # SSP.PAM50: PAM50 de 5 clases (SSP.Subtype reparte las Normal entre las otras 4)
-        "pam50": _mapear(c["SSP.PAM50"], {k: k for k in ["LumA", "LumB", "Her2", "Basal", "Normal"]}),
+        "pam50": _mapear(c["SSP.PAM50"], {k: k for k in PAM50}),
         "sexo": sexo_por_cromosoma_y(pd.Series(y)).to_numpy(),
         "puntuacion_y": y,
     })
@@ -187,26 +196,33 @@ def metabric(cfg):
     c = c[c["PATIENT_ID"].isin(con_expr) & c["OS_MONTHS"].notna()]
     os_e = c["OS_STATUS"].astype(str).str.startswith("1").astype(float)
     os_t, os_e = censurar(c["OS_MONTHS"] / 12, os_e)
-    especifico = (c["VITAL_STATUS"] == "Died of Disease").astype(float).where(c["VITAL_STATUS"].notna())
-    esp_t, esp_e = censurar((c["OS_MONTHS"] / 12).where(especifico.notna()), especifico)
+    # RFS: recaída locorregional o a distancia, o muerte por la enfermedad
+    rec = c["RFS_STATUS"].map({"1:Recurred": 1.0, "0:Not Recurred": 0.0})
+    rec_t, rec_e = censurar((c["RFS_MONTHS"] / 12).where(rec.notna()), rec)
+    # HER2: amplificación de ERBB2 (GISTIC = 2), no el HER2_STATUS de cBioPortal
+    erbb2 = data.metabric_cna(cfg, ["ERBB2"]).loc["ERBB2"].reindex(c["PATIENT_ID"])
+    her2 = her2_por_amplificacion(erbb2.set_axis(c.index))
+    # PAM50 original de Curtis et al. 2012: cBioPortal pone claudin-low en su lugar
+    curtis = data.metabric_curtis(cfg).set_index("METABRIC_ID")["Pam50Subtype"]
+    pam50 = curtis.reindex(c["PATIENT_ID"]).to_numpy()
     ganglios = pd.to_numeric(c["LYMPH_NODES_EXAMINED_POSITIVE"], errors="coerce")
     t = pd.DataFrame({
         "cohorte": "metabric",
         "paciente": c["PATIENT_ID"],
         "muestra": c["PATIENT_ID"],
-        "os_anos": os_t, "os_evento": os_e, "esp_anos": esp_t, "esp_evento": esp_e,
+        "os_anos": os_t, "os_evento": os_e, "rec_anos": rec_t, "rec_evento": rec_e,
         "edad": edad_tramo(c["AGE_AT_DIAGNOSIS"]).to_numpy(),
         "t_cat": t_desde_tamano(c["TUMOR_SIZE"]),
         "tamano_mm": pd.to_numeric(c["TUMOR_SIZE"], errors="coerce"),
         "ganglios": pd.Series(np.where(ganglios > 0, "N+", "N0"), index=c.index).where(ganglios.notna(), None),
         # "Positve" es la errata original de cBioPortal
         "er": _mapear(c["ER_IHC"], {"Positve": "Positivo", "Positive": "Positivo", "Negative": "Negativo"}),
-        "her2": _mapear(c["HER2_STATUS"], {"Positive": "Positivo", "Negative": "Negativo"}),
+        "her2": her2,
         "grado": pd.to_numeric(c["GRADE"], errors="coerce"),
         "quimio": _mapear(c["CHEMOTHERAPY"], {"YES": "Sí", "NO": "No"}),
         "endocrina": _mapear(c["HORMONE_THERAPY"], {"YES": "Sí", "NO": "No"}),
-        # claudin-low y NC no son clases PAM50: quedan vacías
-        "pam50": _mapear(c["CLAUDIN_SUBTYPE"], {k: k for k in ["LumA", "LumB", "Her2", "Basal", "Normal"]}),
+        # NC (no clasificado) queda vacío
+        "pam50": _mapear(pd.Series(pam50, index=c.index), {k: k for k in PAM50}),
         "sexo": _mapear(c["SEX"], {"Female": "Mujer", "Male": "Hombre"}),
         "puntuacion_y": np.nan,
     })
@@ -243,7 +259,8 @@ def tcga_brca(cfg):
     c = cdr.reindex(ids)
     p = pac.reindex(ids)
     os_t, os_e = censurar(c["OS.time"] / DIAS_ANO, c["OS"])
-    esp_t, esp_e = censurar(c["DSS.time"] / DIAS_ANO, c["DSS"])
+    # PFI: progresión, recaída, metástasis, nuevo primario o muerte con tumor
+    rec_t, rec_e = censurar(c["PFI.time"] / DIAS_ANO, c["PFI"])
 
     # HER2: IHC; los equívocos se resuelven con FISH
     ihc = p["IHC_HER2"].map({"Positive": "Positivo", "Negative": "Negativo"})
@@ -261,7 +278,7 @@ def tcga_brca(cfg):
         "muestra": ficheros["sample_submitter_id"].to_numpy(),
         "fichero": ficheros["file_id"].to_numpy(),
         "os_anos": os_t.to_numpy(), "os_evento": os_e.to_numpy(),
-        "esp_anos": esp_t.to_numpy(), "esp_evento": esp_e.to_numpy(),
+        "rec_anos": rec_t.to_numpy(), "rec_evento": rec_e.to_numpy(),
         "edad": edad_tramo(c["age_at_initial_pathologic_diagnosis"]).to_numpy(),
         "t_cat": t_desde_pt(p["AJCC_TUMOR_PATHOLOGIC_PT"], t4_en_t3=True).to_numpy(),   # sin tamaño
         "tamano_mm": np.nan,
@@ -335,14 +352,14 @@ def eventos(tablas):
     filas = []
     for n, t in tablas.items():
         for grupo, sub in [("todas", t), ("basal", t[t["pam50"] == "Basal"])]:
-            esp = sub[sub["esp_evento"].notna()]
+            rec = sub[sub["rec_evento"].notna()]
             filas.append({
                 "cohorte": n, "grupo": grupo, "pacientes": len(sub),
                 "muertes_10a": int(sub["os_evento"].sum()),
                 "seguimiento_mediano_anos_corte10": round(_seguimiento_mediano(sub), 1),
-                "endpoint_especifico": ENDPOINT_ESPECIFICO[n],
-                "pacientes_especifico": len(esp),
-                "eventos_especifico_10a": int(esp["esp_evento"].sum()),
+                "endpoint_recaida": ENDPOINT_RECAIDA[n],
+                "pacientes_recaida": len(rec),
+                "eventos_recaida_10a": int(rec["rec_evento"].sum()),
             })
     return pd.DataFrame(filas)
 

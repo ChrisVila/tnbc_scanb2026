@@ -25,17 +25,17 @@ scanb	grado	3	2132	32.3
 scanb	grado	No consta	296	4.5	
 metabric	pacientes		1980	100.0	
 metabric	edad	mediana (RIC)	1980		65 (55-70)
-metabric	pam50	Basal	209	10.6	
-metabric	pam50	Her2	224	11.3	
-metabric	pam50	LumA	700	35.4	
-metabric	pam50	LumB	475	24.0	
-metabric	pam50	Normal	148	7.5	
-metabric	pam50	No consta	224	11.3	
+metabric	pam50	Basal	329	16.6	
+metabric	pam50	Her2	240	12.1	
+metabric	pam50	LumA	718	36.3	
+metabric	pam50	LumB	488	24.6	
+metabric	pam50	Normal	199	10.1	
+metabric	pam50	No consta	6	0.3	
 metabric	er	Negativo	439	22.2	
 metabric	er	Positivo	1498	75.7	
 metabric	er	No consta	43	2.2	
-metabric	her2	Negativo	1733	87.5	
-metabric	her2	Positivo	247	12.5	
+metabric	her2	Negativo	1682	84.9	
+metabric	her2	Positivo	298	15.1	
 metabric	ganglios	N+	911	46.0	
 metabric	ganglios	N0	993	50.2	
 metabric	ganglios	No consta	76	3.8	

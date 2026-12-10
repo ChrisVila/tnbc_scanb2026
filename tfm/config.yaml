@@ -35,7 +35,20 @@ datasets:
     expression: metabric/data_mrna_illumina_microarray.txt
     clinical_patient: metabric/data_clinical_patient.txt
     clinical_sample: metabric/data_clinical_sample.txt
+    cna: metabric/data_cna.txt                            # GISTIC; HER2 = amplificación de ERBB2
     license: metabric/LICENSE                             # ODbL
+    # PAM50 original de Curtis et al. 2012 (Pam50Subtype, tablas S2 y S3): la
+    # columna de cBioPortal sustituye la clase PAM50 por claudin-low. Material
+    # suplementario de Nature, que no publica huella: el SHA-256 queda fijado aquí.
+    curtis2012:
+      file: metabric/curtis2012/41586_2012_BFnature10983_MOESM266_ESM.zip
+      url: https://static-content.springer.com/esm/art%3A10.1038%2Fnature10983/MediaObjects/41586_2012_BFnature10983_MOESM266_ESM.zip
+      version: Curtis et al. 2012, Nature 486:346, Supplementary Tables 1 (S1-S6)
+      sha256: 7176eae8e381e512f7f0f75f6791ede91589db4378f6415aa9dfc44ea8c07e32
+      size: 21696525
+      tables:
+        - 2011-04-05112E-Tables_S1-S6/table_S2_revised.txt   # discovery
+        - 2011-04-05112E-Tables_S1-S6/table_S3_revised.txt   # validation
 
   tcga_brca:
     source: NCI GDC, STAR - Counts (fpkm_unstranded), Primary Tumor; covariables de cBioPortal

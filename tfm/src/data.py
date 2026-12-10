@@ -16,6 +16,7 @@ genes se hacen en los pasos de análisis.
 
 import csv
 import hashlib
+import zipfile
 from pathlib import Path
 
 import pandas as pd
@@ -129,6 +130,33 @@ def metabric_clinical(cfg, verificar=False):
     paciente = pd.read_csv(snapshot(cfg, ds["clinical_patient"], verificar), sep="\t", comment="#")
     muestra = pd.read_csv(snapshot(cfg, ds["clinical_sample"], verificar), sep="\t", comment="#")
     return paciente, muestra
+
+
+def metabric_cna(cfg, genes, verificar=False):
+    """Estado GISTIC (-2 a 2) de los genes pedidos: genes x muestras.
+
+    El fichero completo pesa unos 100 MB; solo se leen las filas de esos genes.
+    """
+    ds = cfg["datasets"]["metabric"]
+    buscados, filas = set(genes), []
+    with open(snapshot(cfg, ds["cna"], verificar), encoding="utf-8") as fh:
+        cabecera = fh.readline().rstrip("\n").split("\t")
+        for linea in fh:
+            if linea.split("\t", 1)[0] in buscados:
+                filas.append(linea.rstrip("\n").split("\t"))
+    tabla = pd.DataFrame(filas, columns=cabecera).set_index("Hugo_Symbol").drop(columns="Entrez_Gene_Id")
+    faltan = buscados - set(tabla.index)
+    if faltan:
+        raise KeyError(f"{ds['cna']} no tiene {sorted(faltan)}")
+    return tabla.apply(pd.to_numeric, errors="coerce")
+
+
+def metabric_curtis(cfg, verificar=False):
+    """Clínica de Curtis et al. 2012 (tablas S2 y S3), con el Pam50Subtype original."""
+    c = cfg["datasets"]["metabric"]["curtis2012"]
+    with zipfile.ZipFile(snapshot(cfg, c["file"], verificar)) as z:
+        tablas = [pd.read_csv(z.open(t), sep="\t") for t in c["tables"]]
+    return pd.concat(tablas, ignore_index=True)
 
 
 # ---------------------------------------------------------------- TCGA-BRCA

@@ -106,6 +106,11 @@ class TestCovariables(unittest.TestCase):
         self.assertEqual(t.tolist()[:4], ["T1", "T2", "T2", "T3"])
         self.assertTrue(pd.isna(t.iloc[4]))
 
+    def test_her2_solo_con_amplificacion(self):
+        her2 = clinical.her2_por_amplificacion(pd.Series([2, 1, 0, -1, np.nan]))
+        self.assertEqual(her2.tolist()[:4], ["Positivo", "Negativo", "Negativo", "Negativo"])
+        self.assertTrue(pd.isna(her2.iloc[4]))
+
 
 if __name__ == "__main__":
     unittest.main()

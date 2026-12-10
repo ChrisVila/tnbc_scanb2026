@@ -36,10 +36,10 @@ Para cada fichero derivado, qué script lo genera y a partir de qué fuente.
 
 | Fichero derivado | Script | Fuente |
 |---|---|---|
-| `00_data/MANIFEST.tsv` | `src/download_data.py` | Mendeley, datahub de cBioPortal, GDC, Zenodo y HGNC, con las versiones de `config.yaml` |
+| `00_data/MANIFEST.tsv` | `src/download_data.py` | Mendeley, datahub de cBioPortal, material suplementario de Curtis et al. 2012 en Nature, GDC, Zenodo y HGNC, con las versiones de `config.yaml` |
 | `00_data/tcga_brca/gdc_star_counts_manifest.tsv` | `src/download_data.py` | API del GDC (STAR - Counts, Primary Tumor) |
 | `00_data/collectri/collectri_human.tsv` | `src/download_data.py` | `dc.op.collectri(organism="human")` de decoupler sobre Zenodo 8192729 |
 | `01_discovery/genes/mapeo_<cohorte>.tsv`, `resumen_mapeo.tsv` | `src/build_gene_universe.py` | Expresión de cada cohorte y tabla de HGNC |
 | `01_discovery/genes/universo_comun.txt`, `resumen_universo.tsv`, `collectri_simbolos.tsv`, `collectri_dianas.tsv` | `src/build_gene_universe.py` | Mapeo de las tres cohortes, CollecTRI y HGNC |
-| `01_discovery/private/clinica_<cohorte>.tsv` (fuera de git) | `src/build_clinical.py` | Clínica de SCAN-B, METABRIC y TCGA-BRCA (CDR y cBioPortal) |
+| `01_discovery/private/clinica_<cohorte>.tsv` (fuera de git) | `src/build_clinical.py` | Clínica de SCAN-B, METABRIC (cBioPortal, con HER2 por amplificación de ERBB2 en `data_cna.txt` y PAM50 de Curtis et al. 2012) y TCGA-BRCA (CDR y cBioPortal) |
 | `04_report/hombres_excluidos.tsv`, `disponibilidad_covariables.tsv`, `composicion_cohortes.tsv`, `eventos_10_anos.tsv` | `src/build_clinical.py` | Tablas `clinica_<cohorte>.tsv` y, para el sexo en SCAN-B, su expresión |

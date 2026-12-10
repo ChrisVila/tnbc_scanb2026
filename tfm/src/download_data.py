@@ -4,7 +4,8 @@
     python tfm/src/download_data.py todo
 
 Cada fichero se comprueba contra la huella que publica la fuente (SHA-256 en
-Mendeley y en Git LFS, md5 en el GDC y en Zenodo) y se anota en
+Mendeley y en Git LFS, md5 en el GDC y en Zenodo; si la fuente no la publica,
+la fijada en config.yaml) y se anota en
 00_data/MANIFEST.tsv con su URL, versión, fecha y SHA-256. Los ficheros que ya
 están y coinciden no se vuelven a descargar, así que se puede relanzar.
 
@@ -163,8 +164,12 @@ def datahub(d, commit, estudio, relativo):
 
 def metabric(d):
     ds = d.cfg["datasets"]["metabric"]
-    for clave in ("expression", "clinical_patient", "clinical_sample", "license"):
+    for clave in ("expression", "clinical_patient", "clinical_sample", "cna", "license"):
         d.anotar(datahub(d, ds["version"], "brca_metabric", ds[clave]))
+
+    # PAM50 original de Curtis et al. 2012, del material suplementario de Nature
+    c = ds["curtis2012"]
+    d.anotar(d.fichero(c["url"], c["file"], c["version"], sha256=c["sha256"], size=c["size"]))
 
 
 # ---------------------------------------------------------------- TCGA-BRCA
