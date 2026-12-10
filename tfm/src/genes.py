@@ -8,7 +8,8 @@ Reglas (issue #24 y plan, sección de identificadores):
 - Ninguna feature se descarta en silencio: la tabla de mapeo marca cada una como
   conservada, colapsada o sin mapear.
 - La expresión se usa en log2: log2(FPKM + 1) en SCAN-B y TCGA, METABRIC tal
-  cual. assert_scale() para si el máximo supera 25.
+  cual. assert_scale() para si el máximo supera 25 (falta el log2) o no llega
+  a 10 (log2 aplicado dos veces).
 """
 
 import numpy as np
@@ -17,6 +18,7 @@ import pandas as pd
 import data
 
 MAX_LOG2 = 25
+MIN_MAX_LOG2 = 10   # con doble log2 el máximo bajaría a unos 4
 VERSION_ENSEMBL = r"\.\d+(_PAR_Y)?$"   # ENSG00000000003.14 y ENSG..._PAR_Y -> ENSG...
 
 
@@ -81,13 +83,15 @@ def map_metabric(simbolos, entrez, maps):
 # ---------------------------------------------------------------- escala y colapso
 
 def assert_scale(matriz, cohorte):
-    """Para si la matriz no parece log2: máximo por encima de MAX_LOG2 o valores negativos."""
+    """Para si la matriz no parece log2: máximo fuera de [MIN_MAX_LOG2, MAX_LOG2] o valores negativos."""
     valores = matriz.to_numpy(dtype=float)
     if np.isnan(valores).all():
         raise EscalaError(f"{cohorte}: la matriz no tiene ningún valor")
     maximo, minimo = np.nanmax(valores), np.nanmin(valores)
     if maximo > MAX_LOG2:
         raise EscalaError(f"{cohorte}: máximo {maximo:.1f} > {MAX_LOG2}. ¿Falta pasar a log2?")
+    if maximo < MIN_MAX_LOG2:
+        raise EscalaError(f"{cohorte}: máximo {maximo:.1f} < {MIN_MAX_LOG2}. ¿Se ha aplicado log2 dos veces?")
     if minimo < 0:
         raise EscalaError(f"{cohorte}: mínimo {minimo:.2f} < 0. No es una escala log2(x + 1) ni de microarray.")
     return maximo

@@ -70,7 +70,12 @@ class TestEscala(unittest.TestCase):
 
     def test_falla_con_negativos(self):
         with self.assertRaises(genes.EscalaError):
-            genes.assert_scale(pd.DataFrame([[-3.0, 8.0]]), "rnaseq")
+            genes.assert_scale(pd.DataFrame([[-3.0, 12.0]]), "rnaseq")
+
+    def test_falla_con_doble_log2(self):
+        fpkm = pd.DataFrame([[0.0, 10.0], [1e6, 3.0]])
+        with self.assertRaisesRegex(genes.EscalaError, "dos veces"):
+            genes.assert_scale(np.log2(np.log2(fpkm + 1) + 1), "rnaseq")
 
 
 if __name__ == "__main__":
