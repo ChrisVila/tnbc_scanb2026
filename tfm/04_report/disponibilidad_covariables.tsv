@@ -1,6 +1,6 @@
 covariable	scanb	metabric	tcga_brca
 edad	100.0	100.0	100.0
-t_cat	98.1	98.7	99.7
+t_cat	98.0	98.7	99.7
 tamano_mm	98.0	98.7	0.0
 ganglios	97.7	96.2	98.1
 er	99.5	97.8	95.4

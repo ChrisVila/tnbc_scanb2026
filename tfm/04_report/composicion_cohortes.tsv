@@ -15,17 +15,16 @@ scanb	her2	No consta	150	2.3
 scanb	ganglios	N+	2283	34.6	
 scanb	ganglios	N0	4170	63.1	
 scanb	ganglios	No consta	154	2.3	
-scanb	t_cat	T1	4302	65.1	
-scanb	t_cat	T2	1974	29.9	
-scanb	t_cat	T3	182	2.8	
-scanb	t_cat	T4	24	0.4	
-scanb	t_cat	No consta	125	1.9	
+scanb	t_cat	T1	4308	65.2	
+scanb	t_cat	T2	1981	30.0	
+scanb	t_cat	T3	189	2.9	
+scanb	t_cat	No consta	129	2.0	
 scanb	grado	1	1022	15.5	
 scanb	grado	2	3157	47.8	
 scanb	grado	3	2132	32.3	
 scanb	grado	No consta	296	4.5	
 metabric	pacientes		1980	100.0	
-metabric	edad	mediana (RIC)	1980		62 (51-71)
+metabric	edad	mediana (RIC)	1980		65 (55-70)
 metabric	pam50	Basal	209	10.6	
 metabric	pam50	Her2	224	11.3	
 metabric	pam50	LumA	700	35.4	
@@ -49,7 +48,7 @@ metabric	grado	2	771	38.9
 metabric	grado	3	952	48.1	
 metabric	grado	No consta	88	4.4	
 tcga_brca	pacientes		1081	100.0	
-tcga_brca	edad	mediana (RIC)	1081		58 (49-67)
+tcga_brca	edad	mediana (RIC)	1081		60 (50-70)
 tcga_brca	pam50	Basal	171	15.8	
 tcga_brca	pam50	Her2	78	7.2	
 tcga_brca	pam50	LumA	498	46.1	
@@ -67,7 +66,6 @@ tcga_brca	ganglios	N0	512	47.4
 tcga_brca	ganglios	No consta	20	1.9	
 tcga_brca	t_cat	T1	278	25.7	
 tcga_brca	t_cat	T2	623	57.6	
-tcga_brca	t_cat	T3	138	12.8	
-tcga_brca	t_cat	T4	39	3.6	
+tcga_brca	t_cat	T3	177	16.4	
 tcga_brca	t_cat	No consta	3	0.3	
 tcga_brca	grado	No consta	1081	100.0	

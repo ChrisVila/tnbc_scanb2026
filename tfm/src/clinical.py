@@ -28,9 +28,13 @@ HORIZONTE = 10.0          # años, censura administrativa
 DIAS_ANO = 365.25
 COLUMNAS = ["cohorte", "paciente", "muestra", "os_anos", "os_evento", "esp_anos", "esp_evento",
             "edad", "t_cat", "tamano_mm", "ganglios", "er", "her2", "grado",
-            "quimio", "endocrina", "pam50", "sexo"]
+            "quimio", "endocrina", "pam50", "sexo", "puntuacion_y"]
 COVARIABLES = ["edad", "t_cat", "tamano_mm", "ganglios", "er", "her2", "grado",
                "quimio", "endocrina", "pam50"]
+# Conjunto principal de covariables clínicas (#25, decidido solo por disponibilidad).
+# HER2 entra porque consta en más del 97 % en SCAN-B y METABRIC, el par de la
+# comparación principal; en TCGA se imputa con el modelo ajustado en SCAN-B.
+COVARIABLES_PRINCIPALES = ["edad", "t_cat", "ganglios", "er", "her2"]
 ENDPOINT_ESPECIFICO = {"scanb": "BCFi", "metabric": "muerte por cáncer de mama",
                        "tcga_brca": "DSS (CDR)"}
 
@@ -78,18 +82,33 @@ def t_desde_tamano(mm):
                      index=mm.index).where(mm.notna())
 
 
-def t_desde_pt(pt):
-    """T1mi, T1a, T1c... -> T1; TX y valores no estándar -> vacío."""
+def t_desde_pt(pt, t4_en_t3=False):
+    """T1mi, T1a, T1c... -> T1; TX y valores no estándar -> vacío.
+
+    Con t4_en_t3, T4 se agrupa en T3, que es lo que la regla por tamaño no
+    puede separar (T3 incluye entonces todo tumor > 50 mm o con invasión local).
+    """
     t = pd.Series(pt, dtype="object").astype(str).str.extract(r"^(T[1-4])", expand=False)
+    if t4_en_t3:
+        t = t.replace("T4", "T3")
     return t.where(t.notna(), None)
+
+
+def edad_tramo(edad):
+    """Límite superior del tramo de 5 años, el convenio de SCAN-B: 31-35 -> 35, 36 -> 40.
+
+    Se aplica a la edad en años cumplidos, igual en las tres cohortes.
+    """
+    anos = np.floor(pd.to_numeric(pd.Series(edad), errors="coerce"))
+    return 5 * np.ceil(anos / 5)
 
 
 def _mapear(serie, mapa):
     return serie.map(mapa).astype("object").where(lambda s: s.notna(), None)
 
 
-def sexo_por_cromosoma_y(fpkm):
-    """Mujer u Hombre por columna, según la media de log2(FPKM + 1) de GENES_Y.
+def puntuacion_y(fpkm):
+    """Media de log2(FPKM + 1) de GENES_Y por columna.
 
     fpkm tiene genes Ensembl (con o sin versión) en el índice y muestras en columnas.
     """
@@ -97,8 +116,15 @@ def sexo_por_cromosoma_y(fpkm):
     filas = claves.str.replace(r"\.\d+$", "", regex=True).isin(GENES_Y)   # sin las copias _PAR_Y
     if filas.sum() < len(GENES_Y):
         raise ValueError(f"Faltan genes del cromosoma Y: hay {filas.sum()} de {len(GENES_Y)}")
-    media = np.log2(fpkm[filas].astype(float) + 1).mean()
-    return pd.Series(np.where(media > UMBRAL_Y, "Hombre", "Mujer"), index=media.index)
+    return np.log2(fpkm[filas].astype(float) + 1).mean()
+
+
+def sexo_por_cromosoma_y(puntuacion):
+    """Mujer u Hombre según la puntuación del cromosoma Y.
+
+    Limitación: el tumor de un hombre que haya perdido el cromosoma Y pasaría por mujer.
+    """
+    return pd.Series(np.where(puntuacion > UMBRAL_Y, "Hombre", "Mujer"), index=puntuacion.index)
 
 
 def solo_mujeres(tabla, cohorte):
@@ -107,9 +133,12 @@ def solo_mujeres(tabla, cohorte):
     if sin_sexo:
         raise ValueError(f"{cohorte}: {sin_sexo} pacientes sin sexo; no se excluyen en silencio")
     hombres = int((tabla["sexo"] == "Hombre").sum())
+    y = tabla["puntuacion_y"]
+    hueco = (y[tabla["sexo"] == "Mujer"].max(), y[tabla["sexo"] == "Hombre"].min())
     tabla = tabla[tabla["sexo"] == "Mujer"].reset_index(drop=True)
     tabla.attrs["hombres_excluidos"] = hombres
     tabla.attrs["metodo_sexo"] = METODO_SEXO[cohorte]
+    tabla.attrs["hueco_y"] = hueco
     return assert_una_por_paciente(tabla, cohorte)
 
 
@@ -124,13 +153,14 @@ def scanb(cfg):
     os_t, os_e = censurar(c["OS_days"] / DIAS_ANO, c["OS_event"])
     esp_t, esp_e = censurar(c["BCFi_days"] / DIAS_ANO, c["BCFi_event"])
     trat = c["TreatGroup"].astype("object")
+    y = puntuacion_y(data.scanb_expression(cfg)).reindex(c["GEX.assay"]).to_numpy()
     t = pd.DataFrame({
         "cohorte": "scanb",
         "paciente": c["Patient"],
         "muestra": c["GEX.assay"],
         "os_anos": os_t, "os_evento": os_e, "esp_anos": esp_t, "esp_evento": esp_e,
-        "edad": pd.to_numeric(c[edad], errors="coerce"),      # tramo de 5 años (límite superior)
-        "t_cat": t_desde_pt(c["pT"]),
+        "edad": edad_tramo(c[edad]).to_numpy(),               # ya viene como límite del tramo
+        "t_cat": t_desde_tamano(c["Size.mm"]),                 # misma regla que METABRIC
         "tamano_mm": pd.to_numeric(c["Size.mm"], errors="coerce"),
         "ganglios": _mapear(c["LN"], {0: "N0", 1: "N+"}),
         "er": _mapear(c["ER"], {"Positive": "Positivo", "Negative": "Negativo"}),
@@ -140,7 +170,8 @@ def scanb(cfg):
         "endocrina": trat.map(lambda x: None if pd.isna(x) else ("Sí" if "Endo" in x else "No")),
         # SSP.PAM50: PAM50 de 5 clases (SSP.Subtype reparte las Normal entre las otras 4)
         "pam50": _mapear(c["SSP.PAM50"], {k: k for k in ["LumA", "LumB", "Her2", "Basal", "Normal"]}),
-        "sexo": sexo_por_cromosoma_y(data.scanb_expression(cfg)).reindex(c["GEX.assay"]).to_numpy(),
+        "sexo": sexo_por_cromosoma_y(pd.Series(y)).to_numpy(),
+        "puntuacion_y": y,
     })
     return solo_mujeres(t[COLUMNAS], "scanb")
 
@@ -164,7 +195,7 @@ def metabric(cfg):
         "paciente": c["PATIENT_ID"],
         "muestra": c["PATIENT_ID"],
         "os_anos": os_t, "os_evento": os_e, "esp_anos": esp_t, "esp_evento": esp_e,
-        "edad": pd.to_numeric(c["AGE_AT_DIAGNOSIS"], errors="coerce"),
+        "edad": edad_tramo(c["AGE_AT_DIAGNOSIS"]).to_numpy(),
         "t_cat": t_desde_tamano(c["TUMOR_SIZE"]),
         "tamano_mm": pd.to_numeric(c["TUMOR_SIZE"], errors="coerce"),
         "ganglios": pd.Series(np.where(ganglios > 0, "N+", "N0"), index=c.index).where(ganglios.notna(), None),
@@ -177,6 +208,7 @@ def metabric(cfg):
         # claudin-low y NC no son clases PAM50: quedan vacías
         "pam50": _mapear(c["CLAUDIN_SUBTYPE"], {k: k for k in ["LumA", "LumB", "Her2", "Basal", "Normal"]}),
         "sexo": _mapear(c["SEX"], {"Female": "Mujer", "Male": "Hombre"}),
+        "puntuacion_y": np.nan,
     })
     return solo_mujeres(t[COLUMNAS], "metabric")
 
@@ -230,8 +262,8 @@ def tcga_brca(cfg):
         "fichero": ficheros["file_id"].to_numpy(),
         "os_anos": os_t.to_numpy(), "os_evento": os_e.to_numpy(),
         "esp_anos": esp_t.to_numpy(), "esp_evento": esp_e.to_numpy(),
-        "edad": pd.to_numeric(c["age_at_initial_pathologic_diagnosis"], errors="coerce").to_numpy(),
-        "t_cat": t_desde_pt(p["AJCC_TUMOR_PATHOLOGIC_PT"]).to_numpy(),
+        "edad": edad_tramo(c["age_at_initial_pathologic_diagnosis"]).to_numpy(),
+        "t_cat": t_desde_pt(p["AJCC_TUMOR_PATHOLOGIC_PT"], t4_en_t3=True).to_numpy(),   # sin tamaño
         "tamano_mm": np.nan,
         "ganglios": ganglios.to_numpy(),
         "er": p["ER_STATUS_BY_IHC"].map({"Positive": "Positivo", "Negative": "Negativo"}).to_numpy(),
@@ -240,6 +272,7 @@ def tcga_brca(cfg):
         "quimio": None, "endocrina": None,    # solo hay "tratamiento adyuvante" genérico
         "pam50": pancan["SUBTYPE"].reindex(ids).str.removeprefix("BRCA_").to_numpy(),
         "sexo": c["gender"].map({"FEMALE": "Mujer", "MALE": "Hombre"}).to_numpy(),
+        "puntuacion_y": np.nan,
     })
     t = t[t["os_anos"].notna()]
     return solo_mujeres(t[COLUMNAS + ["fichero"]], "tcga_brca")
@@ -259,9 +292,15 @@ def _pct(serie):
 
 
 def exclusiones(tablas):
-    """Hombres excluidos y pacientes que quedan, por cohorte."""
+    """Hombres excluidos y pacientes que quedan, por cohorte.
+
+    Donde el sexo se infiere (SCAN-B), también el hueco de la puntuación del
+    cromosoma Y: la más alta entre mujeres y la más baja entre hombres.
+    """
     return pd.DataFrame([{"cohorte": n, "sexo": t.attrs["metodo_sexo"],
-                          "hombres_excluidos": t.attrs["hombres_excluidos"], "pacientes": len(t)}
+                          "hombres_excluidos": t.attrs["hombres_excluidos"], "pacientes": len(t),
+                          "puntuacion_y_max_mujeres": round(t.attrs["hueco_y"][0], 2),
+                          "puntuacion_y_min_hombres": round(t.attrs["hueco_y"][1], 2)}
                          for n, t in tablas.items()])
 
 

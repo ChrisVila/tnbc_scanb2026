@@ -1,4 +1,4 @@
-cohorte	sexo	hombres_excluidos	pacientes
-scanb	inferido de la expresión del cromosoma Y	50	6607
-metabric	registrado (cBioPortal)	0	1980
-tcga_brca	registrado (CDR)	12	1081
+cohorte	sexo	hombres_excluidos	pacientes	puntuacion_y_max_mujeres	puntuacion_y_min_hombres
+scanb	inferido de la expresión del cromosoma Y	50	6607	0.45	1.11
+metabric	registrado (cBioPortal)	0	1980		
+tcga_brca	registrado (CDR)	12	1081		

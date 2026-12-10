@@ -52,23 +52,26 @@ class TestSexo(unittest.TestCase):
         fpkm = pd.DataFrame({"mujer": 0.1, "hombre": 30.0},
                             index=[f"{e}.3" for e in clinical.GENES_Y] + ["ENSG00000000003.14"])
         fpkm.loc["ENSG00000000003.14"] = 50.0
-        sexo = clinical.sexo_por_cromosoma_y(fpkm)
+        puntuacion = clinical.puntuacion_y(fpkm)
+        self.assertAlmostEqual(puntuacion["hombre"], np.log2(31))   # sin el gen autosómico
+        sexo = clinical.sexo_por_cromosoma_y(puntuacion)
         self.assertEqual(sexo.to_dict(), {"mujer": "Mujer", "hombre": "Hombre"})
 
     def test_falla_si_faltan_genes_y(self):
         fpkm = pd.DataFrame({"m": [1.0]}, index=["ENSG00000129824.1"])
         with self.assertRaises(ValueError):
-            clinical.sexo_por_cromosoma_y(fpkm)
+            clinical.puntuacion_y(fpkm)
 
     def test_solo_mujeres_cuenta_los_hombres(self):
         t = pd.DataFrame({"paciente": ["P1", "P2", "P3"], "muestra": ["S1", "S2", "S3"],
-                          "sexo": ["Mujer", "Hombre", "Mujer"]})
-        r = clinical.solo_mujeres(t, "metabric")
+                          "sexo": ["Mujer", "Hombre", "Mujer"], "puntuacion_y": [0.1, 2.5, 0.4]})
+        r = clinical.solo_mujeres(t, "scanb")
         self.assertEqual(r["paciente"].tolist(), ["P1", "P3"])
         self.assertEqual(r.attrs["hombres_excluidos"], 1)
+        self.assertEqual(r.attrs["hueco_y"], (0.4, 2.5))
 
     def test_para_si_falta_el_sexo(self):
-        t = pd.DataFrame({"paciente": ["P1"], "muestra": ["S1"], "sexo": [None]})
+        t = pd.DataFrame({"paciente": ["P1"], "muestra": ["S1"], "sexo": [None], "puntuacion_y": [np.nan]})
         with self.assertRaises(ValueError):
             clinical.solo_mujeres(t, "metabric")
 
@@ -88,6 +91,15 @@ class TestCovariables(unittest.TestCase):
     def test_t_desde_pt(self):
         t = clinical.t_desde_pt(["T1mi", "T1c", "T2b", "T4d", "TX", None])
         self.assertEqual(t.tolist(), ["T1", "T1", "T2", "T4", None, None])
+
+    def test_t4_agrupado_en_t3(self):
+        t = clinical.t_desde_pt(["T4b", "T3", "T2"], t4_en_t3=True)
+        self.assertEqual(t.tolist(), ["T3", "T3", "T2"])
+
+    def test_edad_en_tramos_como_scanb(self):
+        edad = clinical.edad_tramo([31, 35, 35.9, 36, 62.4, 85.0, np.nan])
+        self.assertEqual(edad.tolist()[:6], [35, 35, 35, 40, 65, 85])
+        self.assertTrue(np.isnan(edad.iloc[6]))
 
     def test_t_desde_tamano(self):
         t = clinical.t_desde_tamano(pd.Series([20, 21, 50, 51, np.nan]))
