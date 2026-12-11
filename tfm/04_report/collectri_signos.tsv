@@ -1,0 +1,7 @@
+medida	valor	fraccion
+aristas con signo 'default activation'	20869	0.5033
+aristas con signo 'PMID'	18760	0.4525
+aristas con signo 'regulon'	1834	0.0442
+TFs con al menos 5 dianas	769	1.0
+TFs con más de la mitad de dianas con signo por defecto	475	0.6177
+TFs con al menos 5 dianas usando solo aristas con signo PMID	521	0.6775

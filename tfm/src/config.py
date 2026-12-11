@@ -56,8 +56,8 @@ def log_versions(cfg, logger=log):
         suffix = f" ({', '.join(extra)})" if extra else ""
         logger.info("  %-10s %s%s", name, version, suffix)
     seeds = cfg["seeds"]
-    logger.info("Semillas: reproducibilidad=%s, modelos=%s",
-                seeds["reproducibility"], seeds["models"])
+    logger.info("Semillas: reproducibilidad=%s, modelos=%s, regulones barajados=%s",
+                seeds["reproducibility"], seeds["models"], seeds.get("shuffled_regulons"))
 
 
 if __name__ == "__main__":

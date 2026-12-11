@@ -93,3 +93,4 @@ datasets:
 seeds:
   reproducibility: 2026               # particiones de CV, bootstrap, imputación
   models: [101, 202, 303, 404, 505]   # semillas de DeepSurv y RSF (plan, sección 5)
+  shuffled_regulons: [1001, 1002, 1003, 1004, 1005]   # control de regulones barajados (#29)

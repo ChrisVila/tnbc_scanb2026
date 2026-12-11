@@ -1,0 +1,9 @@
+cohorte	red	pacientes	tfs	valores_no_finitos	media	de	cor_mediana_con_real
+SCAN-B	CollecTRI	6607	769	0	0.021	1.392	
+METABRIC	CollecTRI	1980	769	0	0.018	1.281	
+TCGA-BRCA	CollecTRI	1081	769	0	0.028	1.413	
+SCAN-B	barajada (semilla 1001)	6607	769	0	-0.004	0.996	0.12
+SCAN-B	barajada (semilla 1002)	6607	769	0	0.002	1.014	0.122
+SCAN-B	barajada (semilla 1003)	6607	769	0	-0.001	0.994	0.122
+SCAN-B	barajada (semilla 1004)	6607	769	0	0.009	1.006	0.125
+SCAN-B	barajada (semilla 1005)	6607	769	0	0.003	1.007	0.123

@@ -1,0 +1,3 @@
+cohorte	tfs	valores	fraccion_global	tf_q50	tf_q90	tf_q99	tf_q100	tfs_mas_1pct	tfs_mas_5pct	tfs_mas_10pct
+METABRIC	769	1522620	0.0006	0.0	0.0015	0.0062	0.0121	2	0	0
+TCGA-BRCA	769	831289	0.0003	0.0	0.0009	0.0028	0.0046	0	0	0
