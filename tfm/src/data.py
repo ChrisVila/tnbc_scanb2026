@@ -167,11 +167,12 @@ def tcga_files(cfg, verificar=False):
     return pd.read_csv(snapshot(cfg, ds["expression_manifest"], verificar), sep="\t", comment="#")
 
 
-def tcga_expression(cfg, verificar=False):
+def tcga_expression(cfg, verificar=False, por_fichero=False):
     """Matriz fpkm_unstranded: genes (Ensembl) x ficheros, con el código de muestra TCGA.
 
     Hay muestras con más de un fichero; se devuelven todos (columnas con el mismo
-    nombre) y la elección se hace al definir la unidad de análisis.
+    nombre) y la elección se hace al definir la unidad de análisis. Con
+    por_fichero=True las columnas se llaman por el file_id del GDC, que es único.
     """
     ds = cfg["datasets"]["tcga_brca"]
     columnas = []
@@ -180,7 +181,7 @@ def tcga_expression(cfg, verificar=False):
         tabla = pd.read_csv(snapshot(cfg, relativo, verificar), sep="\t", comment="#",
                             usecols=["gene_id", ds["expression_unit"]], index_col="gene_id")
         tabla = tabla[~tabla.index.str.startswith("N_")]   # filas resumen de STAR
-        columnas.append(tabla[ds["expression_unit"]].rename(fila.sample_submitter_id))
+        columnas.append(tabla[ds["expression_unit"]].rename(fila.file_id if por_fichero else fila.sample_submitter_id))
     return pd.concat(columnas, axis=1)
 
 

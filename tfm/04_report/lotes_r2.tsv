@@ -1,0 +1,100 @@
+cohorte	variable	niveles	pacientes	componente	varianza_explicada	r2	r2_ajustado
+todas (log2)	cohorte	3	9668	PC1	0.8832	0.9989	0.9989
+todas (log2)	cohorte	3	9668	PC2	0.0185	0.1908	0.1906
+todas (log2)	cohorte	3	9668	PC3	0.0151	0.761	0.7609
+todas (log2)	cohorte	3	9668	PC4	0.0092	0.0	-0.0002
+todas (log2)	cohorte	3	9668	PC5	0.0067	0.0322	0.032
+todas (log2)	cohorte	3	9668	PC6	0.0031	0.0045	0.0043
+todas (log2)	cohorte	3	9668	PC7	0.0029	0.001	0.0008
+todas (log2)	cohorte	3	9668	PC8	0.0021	0.0001	-0.0001
+todas (log2)	cohorte	3	9668	PC9	0.0017	0.0003	0.0001
+todas (log2)	cohorte	3	9668	PC10	0.0016	0.0007	0.0005
+todas (log2)	cohorte	3	9668	PC1-10 ponderado	0.9443	0.9505	0.9505
+todas (zscore)	cohorte	3	9668	PC1	0.1397	-0.0	-0.0002
+todas (zscore)	cohorte	3	9668	PC2	0.0614	0.0	-0.0002
+todas (zscore)	cohorte	3	9668	PC3	0.0508	0.0	-0.0002
+todas (zscore)	cohorte	3	9668	PC4	0.028	0.0	-0.0002
+todas (zscore)	cohorte	3	9668	PC5	0.0221	0.0	-0.0002
+todas (zscore)	cohorte	3	9668	PC6	0.0165	0.0	-0.0002
+todas (zscore)	cohorte	3	9668	PC7	0.0134	0.0	-0.0002
+todas (zscore)	cohorte	3	9668	PC8	0.0124	0.0	-0.0002
+todas (zscore)	cohorte	3	9668	PC9	0.0111	0.0	-0.0002
+todas (zscore)	cohorte	3	9668	PC10	0.0101	0.0	-0.0002
+todas (zscore)	cohorte	3	9668	PC1-10 ponderado	0.3655	-0.0	-0.0002
+scanb	pam50 (referencia biológica)	5	6607	PC1	0.1875	0.005	0.0044
+scanb	pam50 (referencia biológica)	5	6607	PC2	0.0655	0.4534	0.4531
+scanb	pam50 (referencia biológica)	5	6607	PC3	0.0555	0.6819	0.6817
+scanb	pam50 (referencia biológica)	5	6607	PC4	0.0319	0.0658	0.0653
+scanb	pam50 (referencia biológica)	5	6607	PC5	0.0221	0.2095	0.209
+scanb	pam50 (referencia biológica)	5	6607	PC6	0.0167	0.0782	0.0777
+scanb	pam50 (referencia biológica)	5	6607	PC7	0.0144	0.0334	0.0328
+scanb	pam50 (referencia biológica)	5	6607	PC8	0.0129	0.1183	0.1177
+scanb	pam50 (referencia biológica)	5	6607	PC9	0.0116	0.1303	0.1297
+scanb	pam50 (referencia biológica)	5	6607	PC10	0.0095	0.0798	0.0793
+scanb	pam50 (referencia biológica)	5	6607	PC1-10 ponderado	0.4277	0.1889	0.1884
+scanb	secuenciador	3	6607	PC1	0.1875	0.5764	0.5763
+scanb	secuenciador	3	6607	PC2	0.0655	0.0017	0.0014
+scanb	secuenciador	3	6607	PC3	0.0555	0.0007	0.0004
+scanb	secuenciador	3	6607	PC4	0.0319	0.0029	0.0026
+scanb	secuenciador	3	6607	PC5	0.0221	0.0008	0.0005
+scanb	secuenciador	3	6607	PC6	0.0167	0.0023	0.002
+scanb	secuenciador	3	6607	PC7	0.0144	0.0919	0.0917
+scanb	secuenciador	3	6607	PC8	0.0129	0.0343	0.034
+scanb	secuenciador	3	6607	PC9	0.0116	0.0047	0.0044
+scanb	secuenciador	3	6607	PC10	0.0095	0.0	-0.0003
+scanb	secuenciador	3	6607	PC1-10 ponderado	0.4277	0.2577	0.2575
+scanb	protocolo_libreria	3	6607	PC1	0.1875	0.7667	0.7666
+scanb	protocolo_libreria	3	6607	PC2	0.0655	0.0035	0.0032
+scanb	protocolo_libreria	3	6607	PC3	0.0555	0.0009	0.0006
+scanb	protocolo_libreria	3	6607	PC4	0.0319	0.0127	0.0124
+scanb	protocolo_libreria	3	6607	PC5	0.0221	0.0119	0.0116
+scanb	protocolo_libreria	3	6607	PC6	0.0167	0.0195	0.0192
+scanb	protocolo_libreria	3	6607	PC7	0.0144	0.514	0.5139
+scanb	protocolo_libreria	3	6607	PC8	0.0129	0.1727	0.1724
+scanb	protocolo_libreria	3	6607	PC9	0.0116	0.017	0.0167
+scanb	protocolo_libreria	3	6607	PC10	0.0095	0.0577	0.0574
+scanb	protocolo_libreria	3	6607	PC1-10 ponderado	0.4277	0.3634	0.3632
+metabric	pam50 (referencia biológica)	5	1974	PC1	0.0785	0.0445	0.0426
+metabric	pam50 (referencia biológica)	5	1974	PC2	0.058	0.6716	0.6709
+metabric	pam50 (referencia biológica)	5	1974	PC3	0.0425	0.3479	0.3466
+metabric	pam50 (referencia biológica)	5	1974	PC4	0.0319	0.0076	0.0056
+metabric	pam50 (referencia biológica)	5	1974	PC5	0.0207	0.1383	0.1366
+metabric	pam50 (referencia biológica)	5	1974	PC6	0.0189	0.0212	0.0192
+metabric	pam50 (referencia biológica)	5	1974	PC7	0.0176	0.1032	0.1014
+metabric	pam50 (referencia biológica)	5	1974	PC8	0.0138	0.056	0.054
+metabric	pam50 (referencia biológica)	5	1974	PC9	0.0125	0.0699	0.068
+metabric	pam50 (referencia biológica)	5	1974	PC10	0.011	0.1456	0.1438
+metabric	pam50 (referencia biológica)	5	1974	PC1-10 ponderado	0.3053	0.2154	0.2138
+metabric	subcohorte	5	1980	PC1	0.0785	0.3509	0.3496
+metabric	subcohorte	5	1980	PC2	0.058	0.0106	0.0086
+metabric	subcohorte	5	1980	PC3	0.0425	0.0254	0.0234
+metabric	subcohorte	5	1980	PC4	0.0319	0.0832	0.0813
+metabric	subcohorte	5	1980	PC5	0.0207	0.0299	0.0279
+metabric	subcohorte	5	1980	PC6	0.0189	0.0728	0.0709
+metabric	subcohorte	5	1980	PC7	0.0176	0.1059	0.104
+metabric	subcohorte	5	1980	PC8	0.0138	0.1123	0.1105
+metabric	subcohorte	5	1980	PC9	0.0125	0.1069	0.1051
+metabric	subcohorte	5	1980	PC10	0.011	0.0532	0.0513
+metabric	subcohorte	5	1980	PC1-10 ponderado	0.3053	0.1285	0.1267
+tcga_brca	pam50 (referencia biológica)	5	980	PC1	0.0996	0.1063	0.1026
+tcga_brca	pam50 (referencia biológica)	5	980	PC2	0.0754	0.7095	0.7083
+tcga_brca	pam50 (referencia biológica)	5	980	PC3	0.0553	0.283	0.2801
+tcga_brca	pam50 (referencia biológica)	5	980	PC4	0.0387	0.0913	0.0876
+tcga_brca	pam50 (referencia biológica)	5	980	PC5	0.0254	0.1564	0.1529
+tcga_brca	pam50 (referencia biológica)	5	980	PC6	0.0206	0.0041	0.0
+tcga_brca	pam50 (referencia biológica)	5	980	PC7	0.0174	0.0384	0.0345
+tcga_brca	pam50 (referencia biológica)	5	980	PC8	0.0151	0.133	0.1295
+tcga_brca	pam50 (referencia biológica)	5	980	PC9	0.0144	0.0679	0.0641
+tcga_brca	pam50 (referencia biológica)	5	980	PC10	0.0121	0.1779	0.1745
+tcga_brca	pam50 (referencia biológica)	5	980	PC1-10 ponderado	0.3739	0.2491	0.246
+tcga_brca	centro_origen	40	1081	PC1	0.0996	0.2028	0.173
+tcga_brca	centro_origen	40	1081	PC2	0.0754	0.0563	0.0209
+tcga_brca	centro_origen	40	1081	PC3	0.0553	0.1177	0.0847
+tcga_brca	centro_origen	40	1081	PC4	0.0387	0.1281	0.0955
+tcga_brca	centro_origen	40	1081	PC5	0.0254	0.0965	0.0627
+tcga_brca	centro_origen	40	1081	PC6	0.0206	0.0876	0.0534
+tcga_brca	centro_origen	40	1081	PC7	0.0174	0.0713	0.0365
+tcga_brca	centro_origen	40	1081	PC8	0.0151	0.0768	0.0422
+tcga_brca	centro_origen	40	1081	PC9	0.0144	0.0523	0.0168
+tcga_brca	centro_origen	40	1081	PC10	0.0121	0.0854	0.0511
+tcga_brca	centro_origen	40	1081	PC1-10 ponderado	0.3739	0.1186	0.0856

@@ -1,0 +1,4 @@
+cohorte	pacientes	genes	valores_ausentes	genes_con_ausentes	genes_sin_variacion
+scanb	6607	18318	0	0	26
+metabric	1980	18318	16	11	0
+tcga_brca	1081	18318	0	0	50

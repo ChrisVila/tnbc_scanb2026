@@ -1,0 +1,51 @@
+pca	componente	varianza_explicada
+conjunta (log2)	PC1	0.8832
+conjunta (log2)	PC2	0.0185
+conjunta (log2)	PC3	0.0151
+conjunta (log2)	PC4	0.0092
+conjunta (log2)	PC5	0.0067
+conjunta (log2)	PC6	0.0031
+conjunta (log2)	PC7	0.0029
+conjunta (log2)	PC8	0.0021
+conjunta (log2)	PC9	0.0017
+conjunta (log2)	PC10	0.0016
+conjunta (zscore)	PC1	0.1397
+conjunta (zscore)	PC2	0.0614
+conjunta (zscore)	PC3	0.0508
+conjunta (zscore)	PC4	0.028
+conjunta (zscore)	PC5	0.0221
+conjunta (zscore)	PC6	0.0165
+conjunta (zscore)	PC7	0.0134
+conjunta (zscore)	PC8	0.0124
+conjunta (zscore)	PC9	0.0111
+conjunta (zscore)	PC10	0.0101
+SCAN-B	PC1	0.1875
+SCAN-B	PC2	0.0655
+SCAN-B	PC3	0.0555
+SCAN-B	PC4	0.0319
+SCAN-B	PC5	0.0221
+SCAN-B	PC6	0.0167
+SCAN-B	PC7	0.0144
+SCAN-B	PC8	0.0129
+SCAN-B	PC9	0.0116
+SCAN-B	PC10	0.0095
+METABRIC	PC1	0.0785
+METABRIC	PC2	0.058
+METABRIC	PC3	0.0425
+METABRIC	PC4	0.0319
+METABRIC	PC5	0.0207
+METABRIC	PC6	0.0189
+METABRIC	PC7	0.0176
+METABRIC	PC8	0.0138
+METABRIC	PC9	0.0125
+METABRIC	PC10	0.011
+TCGA-BRCA	PC1	0.0996
+TCGA-BRCA	PC2	0.0754
+TCGA-BRCA	PC3	0.0553
+TCGA-BRCA	PC4	0.0387
+TCGA-BRCA	PC5	0.0254
+TCGA-BRCA	PC6	0.0206
+TCGA-BRCA	PC7	0.0174
+TCGA-BRCA	PC8	0.0151
+TCGA-BRCA	PC9	0.0144
+TCGA-BRCA	PC10	0.0121

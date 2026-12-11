@@ -133,15 +133,18 @@ def resumen(cohorte, mapeo, maximo):
 
 # ---------------------------------------------------------------- cohortes
 
-def expression_hgnc(cfg, cohorte, maps=None):
-    """Expresión en log2 por símbolo HGNC (genes x muestras) y su tabla de mapeo."""
+def expression_hgnc(cfg, cohorte, maps=None, tcga_por_fichero=False):
+    """Expresión en log2 por símbolo HGNC (genes x muestras) y su tabla de mapeo.
+
+    En TCGA-BRCA, tcga_por_fichero=True nombra las columnas por el file_id del GDC.
+    """
     maps = maps or hgnc_maps(data.hgnc(cfg))
     if cohorte == "scanb":
         crudo = data.scanb_expression(cfg)
         mapeo = map_ensembl(crudo.index, maps)
         matriz = np.log2(crudo + 1)
     elif cohorte == "tcga_brca":
-        crudo = data.tcga_expression(cfg)
+        crudo = data.tcga_expression(cfg, por_fichero=tcga_por_fichero)
         mapeo = map_ensembl(crudo.index, maps)
         matriz = np.log2(crudo + 1)
     elif cohorte == "metabric":
