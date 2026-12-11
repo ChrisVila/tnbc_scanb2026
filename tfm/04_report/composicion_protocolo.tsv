@@ -1,0 +1,73 @@
+cohorte	protocolo	variable	nivel	n	pct	valor
+scanb	dUTP	pacientes		3377	100.0	
+scanb	dUTP	edad	mediana (RIC)	3377		65 (55-75)
+scanb	dUTP	pam50	Basal	307	9.1	
+scanb	dUTP	pam50	Her2	411	12.2	
+scanb	dUTP	pam50	LumA	1491	44.2	
+scanb	dUTP	pam50	LumB	794	23.5	
+scanb	dUTP	pam50	Normal	374	11.1	
+scanb	dUTP	er	Negativo	494	14.6	
+scanb	dUTP	er	Positivo	2861	84.7	
+scanb	dUTP	er	No consta	22	0.7	
+scanb	dUTP	her2	Negativo	2864	84.8	
+scanb	dUTP	her2	Positivo	444	13.1	
+scanb	dUTP	her2	No consta	69	2.0	
+scanb	dUTP	ganglios	N+	1198	35.5	
+scanb	dUTP	ganglios	N0	2080	61.6	
+scanb	dUTP	ganglios	No consta	99	2.9	
+scanb	dUTP	t_cat	T1	2194	65.0	
+scanb	dUTP	t_cat	T2	1041	30.8	
+scanb	dUTP	t_cat	T3	88	2.6	
+scanb	dUTP	t_cat	No consta	54	1.6	
+scanb	dUTP	grado	1	515	15.3	
+scanb	dUTP	grado	2	1550	45.9	
+scanb	dUTP	grado	3	1177	34.9	
+scanb	dUTP	grado	No consta	135	4.0	
+scanb	TruSeq	pacientes		2134	100.0	
+scanb	TruSeq	edad	mediana (RIC)	2134		65 (55-75)
+scanb	TruSeq	pam50	Basal	163	7.6	
+scanb	TruSeq	pam50	Her2	226	10.6	
+scanb	TruSeq	pam50	LumA	890	41.7	
+scanb	TruSeq	pam50	LumB	556	26.1	
+scanb	TruSeq	pam50	Normal	299	14.0	
+scanb	TruSeq	er	Negativo	282	13.2	
+scanb	TruSeq	er	Positivo	1840	86.2	
+scanb	TruSeq	er	No consta	12	0.6	
+scanb	TruSeq	her2	Negativo	1820	85.3	
+scanb	TruSeq	her2	Positivo	251	11.8	
+scanb	TruSeq	her2	No consta	63	3.0	
+scanb	TruSeq	ganglios	N+	704	33.0	
+scanb	TruSeq	ganglios	N0	1395	65.4	
+scanb	TruSeq	ganglios	No consta	35	1.6	
+scanb	TruSeq	t_cat	T1	1411	66.1	
+scanb	TruSeq	t_cat	T2	601	28.2	
+scanb	TruSeq	t_cat	T3	67	3.1	
+scanb	TruSeq	t_cat	No consta	55	2.6	
+scanb	TruSeq	grado	1	358	16.8	
+scanb	TruSeq	grado	2	1061	49.7	
+scanb	TruSeq	grado	3	611	28.6	
+scanb	TruSeq	grado	No consta	104	4.9	
+scanb	NeoPrep	pacientes		1096	100.0	
+scanb	NeoPrep	edad	mediana (RIC)	1096		65 (55-75)
+scanb	NeoPrep	pam50	Basal	103	9.4	
+scanb	NeoPrep	pam50	Her2	112	10.2	
+scanb	NeoPrep	pam50	LumA	457	41.7	
+scanb	NeoPrep	pam50	LumB	268	24.5	
+scanb	NeoPrep	pam50	Normal	156	14.2	
+scanb	NeoPrep	er	Negativo	170	15.5	
+scanb	NeoPrep	er	Positivo	924	84.3	
+scanb	NeoPrep	er	No consta	2	0.2	
+scanb	NeoPrep	her2	Negativo	961	87.7	
+scanb	NeoPrep	her2	Positivo	117	10.7	
+scanb	NeoPrep	her2	No consta	18	1.6	
+scanb	NeoPrep	ganglios	N+	381	34.8	
+scanb	NeoPrep	ganglios	N0	695	63.4	
+scanb	NeoPrep	ganglios	No consta	20	1.8	
+scanb	NeoPrep	t_cat	T1	703	64.1	
+scanb	NeoPrep	t_cat	T2	339	30.9	
+scanb	NeoPrep	t_cat	T3	34	3.1	
+scanb	NeoPrep	t_cat	No consta	20	1.8	
+scanb	NeoPrep	grado	1	149	13.6	
+scanb	NeoPrep	grado	2	546	49.8	
+scanb	NeoPrep	grado	3	344	31.4	
+scanb	NeoPrep	grado	No consta	57	5.2	

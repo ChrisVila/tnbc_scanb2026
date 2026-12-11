@@ -16,6 +16,9 @@ Escribe:
     sobre las 10 primeras componentes, y su media ponderada por la varianza. El PAM50
     se incluye como referencia biológica con la que comparar.
   - expresion_universo.tsv: pacientes, genes, valores ausentes y genes sin variación.
+  - composicion_protocolo.tsv: composición clínica de SCAN-B por protocolo de librería
+    (covariables principales, grado y PAM50), con el formato de composicion_cohortes.tsv.
+    Justifica corregir el protocolo con un z-score por protocolo como sensibilidad.
 
 Las variables de lote se reportan, pero no entran en ningún modelo (plan, sección 2).
 """
@@ -31,6 +34,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from sklearn.decomposition import PCA  # noqa: E402
 
+import clinical  # noqa: E402
 import data  # noqa: E402
 import expression  # noqa: E402
 import genes  # noqa: E402
@@ -61,6 +65,16 @@ def lotes(cfg, cohorte, clinica):
         return pd.DataFrame({"centro_origen": clinica["paciente"].str.slice(5, 7).to_numpy()},
                             index=clinica["paciente"])
     raise ValueError(cohorte)
+
+
+def composicion_protocolo(clinica, protocolo):
+    """Composición clínica de SCAN-B por protocolo de librería (n y %), sin datos por paciente."""
+    protocolo = pd.Series(np.asarray(protocolo), index=clinica.index)
+    orden = protocolo.value_counts().index
+    tablas = {p: clinica[protocolo == p] for p in orden}
+    tabla = clinical.composicion(tablas).rename(columns={"cohorte": "protocolo"})
+    tabla.insert(0, "cohorte", "scanb")
+    return tabla
 
 
 def r2_por_componente(componentes, grupos):
@@ -233,6 +247,8 @@ def main(argv=None):
             log.info("%s, %s: %s", cohorte, variable, lote[variable].value_counts(dropna=False).head(8).to_dict())
         if cohorte == "scanb":
             log.info("SCAN-B, secuenciador x protocolo:\n%s", pd.crosstab(lote["secuenciador"], lote["protocolo_libreria"]))
+            composicion_protocolo(cl, lote["protocolo_libreria"]).to_csv(
+                informe / "composicion_protocolo.tsv", sep="\t", index=False, lineterminator="\n")
     pd.concat(coord_lotes, ignore_index=True).to_csv(privado / "pca_lotes.tsv", sep="\t", index=False,
                                                      lineterminator="\n", float_format="%.5g")
     figura_lotes(paneles, informe / "pca_lotes.png")

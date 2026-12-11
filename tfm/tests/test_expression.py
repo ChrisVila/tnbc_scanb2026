@@ -1,4 +1,5 @@
-"""Pruebas de la estandarización por cohorte y del R² de las variables de lote (#28).
+"""Pruebas de la estandarización por cohorte, del R² de las variables de lote y de la
+composición por protocolo (#28).
 
     python -m unittest discover -s tfm/tests -v
 
@@ -66,6 +67,29 @@ class TestR2Lotes(unittest.TestCase):
         r2, n, k = build_platform_map.r2_por_componente(pcs, grupos)
         self.assertEqual((n, k), (4, 2))
         self.assertAlmostEqual(r2[0, 0], 1.0)
+
+
+class TestComposicionProtocolo(unittest.TestCase):
+    def test_cuenta_por_protocolo(self):
+        clinica = pd.DataFrame({
+            "edad": [40, 50, 60, 70, 80],
+            "pam50": ["LumA", "LumA", "Basal", "LumA", "Her2"],
+            "er": ["Positivo", "Positivo", "Negativo", None, "Positivo"],
+            "her2": ["Negativo"] * 4 + ["Positivo"],
+            "ganglios": ["N0", "N+", "N0", "N0", "N+"],
+            "t_cat": ["T1", "T2", "T1", "T1", "T3"],
+            "grado": [1.0, 2.0, 3.0, None, 2.0],
+        })
+        protocolo = np.array(["dUTP", "dUTP", "dUTP", "TruSeq", "TruSeq"])
+        t = build_platform_map.composicion_protocolo(clinica, protocolo)
+        self.assertEqual(list(t.columns[:2]), ["cohorte", "protocolo"])
+        pacientes = t[t["variable"] == "pacientes"].set_index("protocolo")["n"]
+        self.assertEqual(pacientes.to_dict(), {"dUTP": 3, "TruSeq": 2})
+        er = t[(t["protocolo"] == "TruSeq") & (t["variable"] == "er")].set_index("nivel")
+        self.assertEqual(er.loc["No consta", "n"], 1)
+        self.assertEqual(er.loc["No consta", "pct"], 50.0)
+        edad = t[(t["protocolo"] == "dUTP") & (t["variable"] == "edad")]
+        self.assertEqual(edad["valor"].item(), "50 (45-55)")
 
 
 if __name__ == "__main__":
