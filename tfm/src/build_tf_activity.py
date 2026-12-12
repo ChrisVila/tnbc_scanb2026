@@ -22,6 +22,11 @@ Salidas:
   - 04_report/validacion_tf.tsv: AUC de un panel de TFs conocidos en cáncer de mama
     frente al estado ER o al grado 3, con la expresión del TF y con su actividad
     calculada con todas las dianas, solo las de signo PMID o solo las de signo por defecto.
+  - 04_report/esr1_proliferacion.tsv: si la inversión de ESR1 frente al ER viene de las
+    dianas de signo por defecto que son genes de proliferación (hipótesis del #29). Quita
+    esas dianas con tres definiciones (dianas de E2F1 o FOXM1 en CollecTRI; Spearman >= 0,3
+    con la puntuación de proliferación de PAM50, en toda la cohorte o solo en ER+) y, como
+    control, el mismo número de dianas más altas en ER- que no van con la proliferación.
 """
 
 import argparse
@@ -126,6 +131,67 @@ def validacion_tf(cfg, red, actividades):
     return pd.DataFrame(filas)
 
 
+# Los 11 genes de proliferación de PAM50 (Nielsen et al. 2010); su media en z es la puntuación de proliferación
+PROLIFERACION_PAM50 = ["BIRC5", "CCNB1", "CDC20", "NUF2", "CEP55", "NDC80", "MKI67", "PTTG1", "RRM2", "TYMS", "UBE2C"]
+CORRELACION_PROLIFERACION = 0.3   # Spearman mínima de una diana con la puntuación de proliferación
+CONTROL_SIN_PROLIFERACION = 0.1   # las dianas del control tienen Spearman menor que esto dentro de ER+
+
+
+def conjuntos_proliferacion(z, positivo, dianas, red):
+    """Dianas de signo por defecto de ESR1 que cuentan como proliferación, con tres definiciones, y un control.
+
+    z: pacientes x genes en z-score; positivo: booleano ER+ (ER desconocido, False);
+    dianas: dianas de signo por defecto de ESR1. El control son tantas dianas como en la
+    definición dentro de ER+, las más altas en ER- entre las que no van con la proliferación.
+    """
+    prolif = z[PROLIFERACION_PAM50].mean(axis=1)
+    zd = z[list(dianas)]
+    r_todas = zd.rank().corrwith(prolif.rank())
+    r_er_pos = zd[positivo].rank().corrwith(prolif[positivo].rank())
+    conjuntos = {
+        "dianas de E2F1 o FOXM1": set(red.loc[red["source"].isin(["E2F1", "FOXM1"]), "target"]) & set(dianas),
+        f"Spearman >= {CORRELACION_PROLIFERACION} con la proliferación": set(r_todas[r_todas >= CORRELACION_PROLIFERACION].index),
+        f"Spearman >= {CORRELACION_PROLIFERACION} con la proliferación dentro de ER+":
+            set(r_er_pos[r_er_pos >= CORRELACION_PROLIFERACION].index),
+    }
+    return conjuntos, r_er_pos
+
+
+def esr1_proliferacion(cfg, red):
+    """AUC de la actividad de ESR1 frente al ER quitando dianas de signo por defecto de proliferación, y un control."""
+    esr1 = red[red["source"] == "ESR1"]
+    defecto = esr1["sign_decision"] == "default activation"
+    dianas = esr1.loc[defecto, "target"].tolist()
+    filas = []
+    for cohorte in expression.COHORTES:
+        x = expression.cargar(cfg, cohorte)
+        cl = expression.clinica(cfg, cohorte)
+        z = expression.ZScore(sustituir_nan=True).fit_transform(x)
+        ok = cl["er"].isin(["Positivo", "Negativo"]).to_numpy()
+        positivo = (cl["er"] == "Positivo").to_numpy()
+        y = positivo[ok]
+        conjuntos, r_er_pos = conjuntos_proliferacion(z, positivo, dianas, red)
+        dentro = conjuntos[f"Spearman >= {CORRELACION_PROLIFERACION} con la proliferación dentro de ER+"]
+        auc_dianas = pd.Series({g: roc_auc_score(y, z[g].to_numpy()[ok]) for g in dianas})
+        candidatas = auc_dianas[~auc_dianas.index.isin(dentro) & (r_er_pos.reindex(auc_dianas.index) < CONTROL_SIN_PROLIFERACION)]
+        conjuntos["control: mismo número que dentro de ER+, dianas más altas en ER- sin proliferación"] = set(
+            candidatas.nsmallest(len(dentro)).index)
+        redes = [("ninguna", "completa", esr1), ("ninguna", "solo signo PMID", esr1[esr1["sign_decision"] == "PMID"]),
+                 ("ninguna", "solo signo por defecto", esr1[defecto])]
+        for nombre, quitar in conjuntos.items():
+            fuera = esr1["target"].isin(quitar)
+            redes += [(nombre, "solo signo por defecto", esr1[defecto & ~fuera]),
+                      (nombre, "completa", esr1[~(defecto & fuera)])]
+        for quitadas, nombre, r in redes:
+            es, _ = dc.mt.ulm(z, r[["source", "target", "weight"]], tmin=tf_activity.TMIN, empty=False)
+            n_fuera = 0 if quitadas == "ninguna" else len(conjuntos[quitadas])
+            filas.append({"cohorte": expression.NOMBRES[cohorte], "dianas_por_defecto_quitadas": quitadas,
+                          "n_quitadas": n_fuera, "red_esr1": nombre, "dianas": len(r),
+                          "auc_actividad_er": round(roc_auc_score(y, es["ESR1"].to_numpy()[ok]), 3)})
+        log.info("%s: ESR1 y dianas de proliferación calculado", expression.NOMBRES[cohorte])
+    return pd.DataFrame(filas)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--rehacer", action="store_true", help="recalcula aunque existan las actividades")
@@ -198,6 +264,8 @@ def main():
     red_signo = red_con_signo(cfg, maps, universo)
     signos_collectri(red_signo).to_csv(informe / "collectri_signos.tsv", sep="\t", index=False, lineterminator="\n")
     validacion_tf(cfg, red_signo, actividades).to_csv(informe / "validacion_tf.tsv", sep="\t", index=False, lineterminator="\n")
+    esr1_proliferacion(cfg, red_signo).to_csv(informe / "esr1_proliferacion.tsv", sep="\t", index=False,
+                                              lineterminator="\n")
 
 
 if __name__ == "__main__":

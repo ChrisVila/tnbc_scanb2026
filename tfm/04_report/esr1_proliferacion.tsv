@@ -1,0 +1,34 @@
+cohorte	dianas_por_defecto_quitadas	n_quitadas	red_esr1	dianas	auc_actividad_er
+SCAN-B	ninguna	0	completa	625	0.416
+SCAN-B	ninguna	0	solo signo PMID	183	0.754
+SCAN-B	ninguna	0	solo signo por defecto	442	0.303
+SCAN-B	dianas de E2F1 o FOXM1	40	solo signo por defecto	402	0.321
+SCAN-B	dianas de E2F1 o FOXM1	40	completa	585	0.431
+SCAN-B	Spearman >= 0.3 con la proliferación	41	solo signo por defecto	401	0.484
+SCAN-B	Spearman >= 0.3 con la proliferación	41	completa	584	0.568
+SCAN-B	Spearman >= 0.3 con la proliferación dentro de ER+	29	solo signo por defecto	413	0.422
+SCAN-B	Spearman >= 0.3 con la proliferación dentro de ER+	29	completa	596	0.512
+SCAN-B	control: mismo número que dentro de ER+, dianas más altas en ER- sin proliferación	29	solo signo por defecto	413	0.485
+SCAN-B	control: mismo número que dentro de ER+, dianas más altas en ER- sin proliferación	29	completa	596	0.593
+METABRIC	ninguna	0	completa	625	0.361
+METABRIC	ninguna	0	solo signo PMID	183	0.667
+METABRIC	ninguna	0	solo signo por defecto	442	0.296
+METABRIC	dianas de E2F1 o FOXM1	40	solo signo por defecto	402	0.305
+METABRIC	dianas de E2F1 o FOXM1	40	completa	585	0.374
+METABRIC	Spearman >= 0.3 con la proliferación	38	solo signo por defecto	404	0.502
+METABRIC	Spearman >= 0.3 con la proliferación	38	completa	587	0.567
+METABRIC	Spearman >= 0.3 con la proliferación dentro de ER+	19	solo signo por defecto	423	0.378
+METABRIC	Spearman >= 0.3 con la proliferación dentro de ER+	19	completa	606	0.444
+METABRIC	control: mismo número que dentro de ER+, dianas más altas en ER- sin proliferación	19	solo signo por defecto	423	0.426
+METABRIC	control: mismo número que dentro de ER+, dianas más altas en ER- sin proliferación	19	completa	606	0.5
+TCGA-BRCA	ninguna	0	completa	625	0.427
+TCGA-BRCA	ninguna	0	solo signo PMID	183	0.749
+TCGA-BRCA	ninguna	0	solo signo por defecto	442	0.318
+TCGA-BRCA	dianas de E2F1 o FOXM1	40	solo signo por defecto	402	0.327
+TCGA-BRCA	dianas de E2F1 o FOXM1	40	completa	585	0.435
+TCGA-BRCA	Spearman >= 0.3 con la proliferación	49	solo signo por defecto	393	0.539
+TCGA-BRCA	Spearman >= 0.3 con la proliferación	49	completa	576	0.619
+TCGA-BRCA	Spearman >= 0.3 con la proliferación dentro de ER+	33	solo signo por defecto	409	0.442
+TCGA-BRCA	Spearman >= 0.3 con la proliferación dentro de ER+	33	completa	592	0.533
+TCGA-BRCA	control: mismo número que dentro de ER+, dianas más altas en ER- sin proliferación	33	solo signo por defecto	409	0.524
+TCGA-BRCA	control: mismo número que dentro de ER+, dianas más altas en ER- sin proliferación	33	completa	592	0.615
