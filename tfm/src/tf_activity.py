@@ -32,14 +32,26 @@ import expression
 import genes
 
 TMIN = 5   # dianas mínimas de cada TF dentro del universo común (plan, sección 3)
+SIGNO_PMID = "PMID"   # signo decidido por la mayoría de las publicaciones (columna sign_decision)
 
 
-def red_collectri(cfg, maps=None):
-    """CollecTRI con los símbolos traducidos (#24) y solo las dianas del universo común."""
+def red_collectri(cfg, maps=None, solo_pmid=False):
+    """CollecTRI con los símbolos traducidos (#24) y solo las dianas del universo común.
+
+    Con solo_pmid=True se queda con las aristas cuyo signo viene de las publicaciones
+    (sign_decision = PMID): la sensibilidad 8 del plan (v1.0.1, a partir del #29).
+    """
     maps = maps or genes.hgnc_maps(data.hgnc(cfg))
     red, _ = genes.collectri_hgnc(data.collectri(cfg), maps)
-    universo = set(expression.universo(cfg))
-    red = red[red["target"].isin(universo)][["source", "target", "weight"]]
+    return filtrar_red(red, expression.universo(cfg), solo_pmid)
+
+
+def filtrar_red(red, universo, solo_pmid=False):
+    """Dianas del universo y, si se pide, solo aristas de signo PMID; columnas source, target y weight."""
+    red = red[red["target"].isin(set(universo))]
+    if solo_pmid:
+        red = red[red["sign_decision"] == SIGNO_PMID]
+    red = red[["source", "target", "weight"]]
     if red.duplicated(["source", "target"]).any():
         raise ValueError("La red tiene pares TF-diana repetidos")
     return red.reset_index(drop=True)

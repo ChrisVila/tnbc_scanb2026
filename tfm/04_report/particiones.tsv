@@ -1,0 +1,6 @@
+pliegue	pacientes	eventos_10a	fraccion_eventos	en_riesgo_10a	prob_no_censura_10a	protocolo_NeoPrep	protocolo_TruSeq	protocolo_dUTP
+1	1322	200	0.1513	143	0.1379	220	426	676
+2	1322	200	0.1513	135	0.1301	219	427	676
+3	1321	199	0.1506	146	0.1397	219	427	675
+4	1321	199	0.1506	142	0.1379	219	427	675
+5	1321	199	0.1506	139	0.1335	219	427	675

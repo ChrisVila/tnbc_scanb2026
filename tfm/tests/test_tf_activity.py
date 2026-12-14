@@ -101,6 +101,28 @@ class TestRedBarajada(unittest.TestCase):
             tf_activity.barajar_red(self.red, GENES[:10], semilla=1)
 
 
+class TestFiltrarRed(unittest.TestCase):
+    def setUp(self):
+        self.red = pd.DataFrame({
+            "source": ["A", "A", "A", "B", "B"],
+            "target": ["G01", "G02", "FUERA", "G01", "G03"],
+            "weight": [1.0, -1.0, 1.0, 1.0, 1.0],
+            "sign_decision": ["PMID", "default activation", "PMID", "regulon", "PMID"],
+        })
+
+    def test_universo_y_signo_pmid(self):
+        completa = tf_activity.filtrar_red(self.red, GENES)
+        self.assertEqual(list(completa.columns), ["source", "target", "weight"])
+        self.assertEqual(len(completa), 4)                      # FUERA no está en el universo
+        pmid = tf_activity.filtrar_red(self.red, GENES, solo_pmid=True)
+        self.assertEqual(list(zip(pmid.source, pmid.target)), [("A", "G01"), ("B", "G03")])
+
+    def test_para_con_pares_repetidos(self):
+        repetida = pd.concat([self.red, self.red.iloc[[0]]])
+        with self.assertRaises(ValueError):
+            tf_activity.filtrar_red(repetida, GENES)
+
+
 class TestGenesVariables(unittest.TestCase):
     def test_elige_los_mas_variables_del_entrenamiento(self):
         x = matriz_juguete()
