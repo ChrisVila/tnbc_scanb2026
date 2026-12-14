@@ -1,0 +1,3 @@
+modelo	fichero	sha256	commit	cambios_sin_commit
+R0	cox_r0.joblib	bd6e98aa5704e05216fb55b796413203bb0d73deefb561a2c1973dc0f151c04f	38ca082a4f4593c04c114620e18c0a7aedbfed86	False
+R0 + PAM50	cox_r0_pam50.joblib	b0cc1d42992f3fcb34c96b3d0595776348bcf924423031164c4f6f2807bb9791	38ca082a4f4593c04c114620e18c0a7aedbfed86	False
