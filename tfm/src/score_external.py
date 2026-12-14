@@ -5,10 +5,12 @@
 
 Comprueba el SHA-256 del modelo con su ficha, para si ya hay una puntuación
 definitiva en esa cohorte del modelo o de otro de su familia, representación y
-semillas (salvo --exploratorio) y, si no es exploratoria, si hay cambios sin commit, porque el
-registro tiene que apuntar al código que se usó. Estandariza la parte molecular con la
-propia cohorte (preprocess.para_externa), calcula el riesgo de cada paciente y, si el
-modelo da funciones de supervivencia, la supervivencia en una rejilla mensual.
+semillas (salvo --exploratorio) y, si no es exploratoria, si hay cambios sin commit,
+porque el registro tiene que apuntar al código que se usó. Los cambios del propio
+registro no cuentan, para poder puntuar varios modelos seguidos y hacer commit del
+registro después. Estandariza la parte molecular con la propia cohorte
+(preprocess.para_externa), calcula el riesgo de cada paciente y, si el modelo da
+funciones de supervivencia, la supervivencia en una rejilla mensual.
 
 Escribe:
   - 03_external_val/private/puntuaciones_<modelo>_<cohorte>.parquet (por paciente,
@@ -48,13 +50,14 @@ def da_supervivencia(modelo):
     return hasattr(final, "predict_survival_function") and getattr(final, "fit_baseline_model", True)
 
 
-def puntuar(ruta_modelo, x, cohorte, carpeta, ruta_reg, exploratorio=False, commit=None):
+def puntuar(ruta_modelo, x, cohorte, carpeta, ruta_reg, exploratorio=False, commit=None, repo=None):
     """Puntúa x con el modelo, guarda las puntuaciones y anota el registro. Devuelve la ruta."""
     if cohorte not in EXTERNAS:
         raise ValueError(f"{cohorte} no es una cohorte externa {EXTERNAS}")
     modelo, ficha = registro.cargar_modelo(ruta_modelo)
     registro.reservar(ruta_reg, ficha, cohorte, exploratorio)
-    commit = commit if commit is not None else registro.commit_actual()
+    # los cambios del propio registro no cuentan: así se puntúan varios modelos seguidos
+    commit = commit if commit is not None else registro.commit_actual(repo, ignorar=[ruta_reg])
     if not exploratorio and commit[1]:
         raise RuntimeError("Hay cambios sin commit: haz commit antes de una puntuación que no es exploratoria")
     nombre = Path(ruta_modelo).stem

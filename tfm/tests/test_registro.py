@@ -3,10 +3,12 @@
     python -m unittest discover -s tfm/tests -v
 
 Usan un modelo de juguete en una carpeta temporal y un commit ficticio, así que no
-necesitan los datos ni tocan el registro real.
+necesitan los datos ni tocan el registro real. TestPuntuarEnGit crea un repositorio
+de git temporal para comprobar los cambios sin commit como en la puntuación real.
 """
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -233,6 +235,75 @@ class TestPuntuar(unittest.TestCase):
     def test_solo_cohortes_externas(self):
         with self.assertRaises(ValueError):
             score_external.puntuar(self.ruta_modelo, self.externa, "scanb", self.salida, self.reg, commit=COMMIT)
+
+
+
+def git(carpeta, *args):
+    subprocess.run(["git", "-c", "user.name=prueba", "-c", "user.email=prueba@example.com", *args], cwd=carpeta,
+                   check=True, capture_output=True)
+
+
+class TestPuntuarEnGit(unittest.TestCase):
+    """Varias puntuaciones definitivas seguidas en un repositorio limpio, como en el #31."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.repo = Path(self.dir.name)
+        git(self.repo, "init", "-q")
+        (self.repo / ".gitignore").write_text("private/\n*.joblib\n", encoding="utf-8")
+        (self.repo / "externa").mkdir()
+        (self.repo / "externa" / ".gitkeep").write_text("", encoding="utf-8")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "inicio")
+        modelo, x, y = modelo_juguete()
+        self.modelos = []
+        for representacion, l1_ratio in (("R1", 0.5), ("R2", 0.9)):              # dos modelos distintos
+            modelo.set_params(modelo__l1_ratio=l1_ratio).fit(x, y)
+            ruta = self.repo / "private" / f"{representacion}.joblib"
+            registro.guardar_modelo(modelo, ruta, {**META, "representacion": representacion},
+                                    commit=registro.commit_actual(self.repo))
+            self.modelos.append(ruta)
+        self.reg = self.repo / "externa" / "registro_puntuaciones.tsv"
+        self.externa, _ = datos_juguete(n=40, semilla=5, desplazamiento=2.0)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def _puntuar(self, ruta, cohorte):
+        return score_external.puntuar(ruta, self.externa, cohorte, self.repo / "private", self.reg, repo=self.repo)
+
+    def test_el_registro_no_cuenta_como_cambio(self):
+        commit = registro.commit_actual(self.repo)
+        self.assertEqual(commit[1], False)
+        for ruta in self.modelos:                        # cuatro definitivas seguidas, sin commit entre medias
+            for cohorte in ("metabric", "tcga_brca"):
+                self._puntuar(ruta, cohorte)
+        r = registro.leer(self.reg)
+        self.assertEqual(len(r), 4)
+        self.assertEqual(r["modelo_sha256"].nunique(), 2)
+        self.assertTrue((r["exploratorio"] == "no").all())
+        self.assertTrue((r["commit"] == commit[0]).all())    # sin "+cambios"
+        # el registro sí es un cambio para cualquier otra comprobación
+        self.assertTrue(registro.commit_actual(self.repo)[1])
+        self.assertFalse(registro.commit_actual(self.repo, ignorar=[self.reg])[1])
+
+    def test_otros_cambios_si_cuentan(self):
+        self._puntuar(self.modelos[0], "metabric")
+        (self.repo / "externa" / "otro.tsv").write_text("x\n", encoding="utf-8")      # fichero nuevo
+        with self.assertRaises(RuntimeError):
+            self._puntuar(self.modelos[0], "tcga_brca")
+        (self.repo / "externa" / "otro.tsv").unlink()
+        (self.repo / ".gitignore").write_text("private/\n", encoding="utf-8")         # fichero cambiado
+        with self.assertRaises(RuntimeError):
+            self._puntuar(self.modelos[0], "tcga_brca")
+        self.assertEqual(len(registro.leer(self.reg)), 1)
+
+    def test_registro_ya_en_git_y_modificado(self):
+        self._puntuar(self.modelos[0], "metabric")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "registro")
+        self._puntuar(self.modelos[0], "tcga_brca")                             # el registro ya versionado cambia
+        self.assertEqual(len(registro.leer(self.reg)), 2)
 
 
 if __name__ == "__main__":

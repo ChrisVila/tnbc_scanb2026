@@ -71,14 +71,33 @@ def huella_datos(obj):
     return h.hexdigest()
 
 
-def commit_actual(repo=None):
-    """Hash del commit actual y si hay cambios sin commit (incluidos ficheros nuevos no ignorados)."""
+def _git(repo, *args):
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True).stdout
+
+
+def commit_actual(repo=None, ignorar=()):
+    """Hash del commit actual y si hay cambios sin commit (incluidos ficheros nuevos no ignorados).
+
+    ignorar: ficheros cuyos cambios no cuentan. score_external.py ignora el propio
+    registro de puntuaciones, que cada puntuación modifica, para poder puntuar varios
+    modelos seguidos antes de hacer commit del registro.
+    """
     repo = repo or Path(__file__).resolve().parents[2]
-    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True,
-                            check=True).stdout.strip()
-    cambios = subprocess.run(["git", "status", "--porcelain"], cwd=repo,
-                             capture_output=True, text=True, check=True).stdout.strip()
-    return commit, bool(cambios)
+    raiz = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).resolve()
+    commit = _git(repo, "rev-parse", "HEAD").strip()
+    ignorados = {Path(f).resolve().relative_to(raiz).as_posix() for f in ignorar}
+    entradas = _git(repo, "status", "--porcelain=v1", "-z", "--untracked-files=all").split("\0")
+    cambiados, i = [], 0
+    while i < len(entradas):
+        entrada = entradas[i]
+        i += 1
+        if not entrada:
+            continue
+        cambiados.append(entrada[3:])
+        if entrada[0] in "RC":                      # renombrado o copiado: la ruta de origen va detrás
+            cambiados.append(entradas[i])
+            i += 1
+    return commit, any(c not in ignorados for c in cambiados)
 
 
 def guardar_modelo(modelo, ruta, metadatos, datos=None, commit=None):
