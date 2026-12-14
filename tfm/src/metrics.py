@@ -11,6 +11,15 @@ Las funciones de scikit-survival que estiman la distribución de la censura la s
 del argumento survival_train. Aquí se les pasa siempre el conjunto que se evalúa (la
 cohorte externa, el pliegue de test o el remuestreo bootstrap), nunca SCAN-B, porque
 la censura es lo que más cambia entre cohortes.
+
+Contraste con R (tests/test_metricas_r.py). Sin tiempos empatados, el C de Harrell, el
+AUC y el Brier coinciden con survival, timeROC y riskRegression hasta 1e-10, y el C de
+Uno con survC1 hasta 1e-6. Cuando una muerte cae el mismo día que una o más censuras,
+scikit-survival la pesa con la censura estimada en ese día, G(T), y esos paquetes con
+la de justo antes, G(T-), como en Uno y en Graf. Se deja la de scikit-survival. En las
+cohortes, contando muertes antes de los 10 años, quedan empatadas con alguna censura
+376 de 997 muertes en SCAN-B, 41 de 760 en METABRIC y 44 de 138 en TCGA-BRCA, y su
+peso 1/G sube como mucho un 1,25 %, un 0,18 % y un 0,74 %.
 """
 
 from pathlib import Path
@@ -153,6 +162,17 @@ def ic_percentil(valores, nivel=0.95):
     alfa = (1 - nivel) / 2
     valores = np.asarray(valores, dtype=float)
     return float(np.quantile(valores, alfa)), float(np.quantile(valores, 1 - alfa))
+
+
+def ee_pareado(ee_a, ee_b, rho):
+    """Error estándar de la diferencia entre dos métricas con correlación rho."""
+    return float(np.sqrt(ee_a ** 2 + ee_b ** 2 - 2 * rho * ee_a * ee_b))
+
+
+def delta_minimo(ee_diferencia, alfa=0.05, potencia=0.8):
+    """Diferencia mínima detectable con un contraste bilateral (plan, sección 7)."""
+    from scipy.stats import norm
+    return float((norm.ppf(1 - alfa / 2) + norm.ppf(potencia)) * ee_diferencia)
 
 
 def resumen_cv(por_pliegue):

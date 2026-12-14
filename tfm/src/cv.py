@@ -2,6 +2,7 @@
 
     import cv
     p = cv.particiones(pacientes, evento_10a, protocolo, semilla)  # pliegues de cada paciente
+    p = cv.cargar(cv.ruta_particiones(cfg), pacientes)              # o las guardadas por build_cv.py
     for k, entrenamiento, test in cv.pliegues_externos(p): ...
     for j, entrenamiento, validacion in cv.pliegues_internos(p, k): ...
 
@@ -89,6 +90,21 @@ def comprobar(tabla, n_externos=N_EXTERNOS, n_internos=N_INTERNOS):
             raise ValueError(f"Los internos del externo {k} incluyen pacientes de test")
         if sorted(interno.dropna().unique()) != list(range(1, n_internos + 1)):
             raise ValueError(f"Los internos del externo {k} no son 1..n")
+
+
+def ruta_particiones(cfg):
+    return cfg["paths"]["internal_val"] / "private" / "particiones_scanb.tsv"
+
+
+def cargar(ruta, pacientes):
+    """Particiones guardadas por build_cv.py, en el orden de `pacientes`; para si no coinciden."""
+    tabla = pd.read_csv(ruta, sep="\t", index_col="paciente", dtype={"estrato": str})
+    if list(tabla.index) != list(pacientes):
+        raise ValueError("Las particiones guardadas no tienen las mismas pacientes en el mismo orden")
+    for columna in [c for c in tabla.columns if c.startswith("interno_")]:
+        tabla[columna] = tabla[columna].astype("Int64")
+    comprobar(tabla)
+    return tabla
 
 
 def resumen(tabla, evento, protocolo=None, tiempo=None):

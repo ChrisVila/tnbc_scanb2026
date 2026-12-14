@@ -30,6 +30,14 @@ python tfm/src/config.py
 
 Si los datos están en otra ruta (por ejemplo, en el CESGA), se indica con la variable de entorno `TFM_DATA_DIR`.
 
+El Cox de referencia se contrasta con R (`src/cox_ref.R`) y los tests comparan las métricas con paquetes de R. Se usaron R 4.4.3 con survival 3.8.3, survC1 1.0.3, timeROC 0.4.1 y riskRegression 2026.3.11. `Rscript` se busca en la variable de entorno `TFM_RSCRIPT`, después en el `PATH` y, en Windows, en `C:/Program Files/R`. Sin R, los tests que lo necesitan se saltan.
+
+Los tests se ejecutan con:
+
+```bash
+python -m unittest discover -s tfm/tests -v
+```
+
 ## Procedencia
 
 Para cada fichero derivado, qué script lo genera y a partir de qué fuente.
@@ -50,3 +58,5 @@ Para cada fichero derivado, qué script lo genera y a partir de qué fuente.
 | `02_internal_val/private/particiones_scanb.tsv` (fuera de git) | `src/build_cv.py` | `clinica_scanb.tsv` (evento a 10 años) y protocolo de librería de la clínica de SCAN-B, con la semilla `seeds.reproducibility` de `config.yaml` |
 | `04_report/particiones.tsv`, `en_riesgo.tsv` | `src/build_cv.py` | Las particiones anteriores y `clinica_<cohorte>.tsv` |
 | `03_external_val/private/puntuaciones_<modelo>_<cohorte>.parquet` (fuera de git), `03_external_val/registro_puntuaciones.tsv` | `src/score_external.py` | Cada modelo final con su ficha `<modelo>.json` (SHA-256), `expresion_universo_<cohorte>.parquet` y `clinica_<cohorte>.tsv` |
+| `01_discovery/private/modelos/cox_r0.joblib`, `cox_r0_pam50.joblib` y sus fichas `.json` (fuera de git), `04_report/referencia_cv.tsv`, `referencia_cv_pliegues.tsv`, `referencia_coeficientes.tsv`, `referencia_cox_zph.tsv`, `modelos_finales.tsv` | `src/build_reference.py cv` (con `src/cox_ref.R`) | `clinica_scanb.tsv` y las particiones del #30 |
+| `04_report/referencia_externa.tsv`, `potencia.tsv`; `03_external_val/private/bootstrap_<cohorte>.npy` y `bootstrap_metricas_<cohorte>.joblib` (fuera de git) | `src/build_reference.py externa` | Las puntuaciones de los dos modelos en METABRIC y TCGA-BRCA y `clinica_<cohorte>.tsv` |
