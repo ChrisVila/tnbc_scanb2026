@@ -3,8 +3,9 @@
     python tfm/src/score_external.py --modelo <ruta.joblib> --cohorte metabric
     python tfm/src/score_external.py --modelo <ruta.joblib> --cohorte metabric --exploratorio
 
-Comprueba el SHA-256 del modelo con su ficha, para si ya se puntuó en esa cohorte
-(salvo --exploratorio) y, si no es exploratoria, si hay cambios sin commit, porque el
+Comprueba el SHA-256 del modelo con su ficha, para si ya hay una puntuación
+definitiva en esa cohorte del modelo o de otro de su familia, representación y
+semillas (salvo --exploratorio) y, si no es exploratoria, si hay cambios sin commit, porque el
 registro tiene que apuntar al código que se usó. Estandariza la parte molecular con la
 propia cohorte (preprocess.para_externa), calcula el riesgo de cada paciente y, si el
 modelo da funciones de supervivencia, la supervivencia en una rejilla mensual.
@@ -12,8 +13,8 @@ modelo da funciones de supervivencia, la supervivencia en una rejilla mensual.
 Escribe:
   - 03_external_val/private/puntuaciones_<modelo>_<cohorte>.parquet (por paciente,
     fuera de git); las exploratorias llevan _exploratorio_<fecha> y no se sobrescriben.
-  - 03_external_val/registro_puntuaciones.tsv (va al repo): fecha, hash del modelo,
-    cohorte, commit y si es exploratoria.
+  - 03_external_val/registro_puntuaciones.tsv (va al repo): fecha, hash, familia,
+    representación y semillas del modelo, cohorte, commit y si es exploratoria.
 """
 
 import argparse
@@ -52,8 +53,7 @@ def puntuar(ruta_modelo, x, cohorte, carpeta, ruta_reg, exploratorio=False, comm
     if cohorte not in EXTERNAS:
         raise ValueError(f"{cohorte} no es una cohorte externa {EXTERNAS}")
     modelo, ficha = registro.cargar_modelo(ruta_modelo)
-    sha = ficha["modelo_sha256"]
-    registro.reservar(ruta_reg, sha, cohorte, exploratorio)
+    registro.reservar(ruta_reg, ficha, cohorte, exploratorio)
     commit = commit if commit is not None else registro.commit_actual()
     if not exploratorio and commit[1]:
         raise RuntimeError("Hay cambios sin commit: haz commit antes de una puntuación que no es exploratoria")
@@ -73,7 +73,7 @@ def puntuar(ruta_modelo, x, cohorte, carpeta, ruta_reg, exploratorio=False, comm
             tabla[f"s_{t:.4f}"] = superv[:, j]
     salida.parent.mkdir(parents=True, exist_ok=True)
     tabla.to_parquet(salida)
-    registro.anotar(ruta_reg, sha, cohorte, modelo=nombre, exploratorio=exploratorio, commit=commit)
+    registro.anotar(ruta_reg, ficha, cohorte, modelo=nombre, exploratorio=exploratorio, commit=commit)
     log.info("%s en %s: %d pacientes puntuadas%s -> %s", nombre, cohorte, len(tabla),
              " (exploratoria)" if exploratorio else "", salida)
     return salida

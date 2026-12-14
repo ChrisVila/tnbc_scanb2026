@@ -1,18 +1,22 @@
 """Modelos finales con huella y registro de puntuaciones de las cohortes externas (#30).
 
     import registro
-    sha = registro.guardar_modelo(modelo, ruta, {"representacion": "R2", "semillas": {...},
-                                                 "hiperparametros": {...}}, datos={"x": x, "y": y})
-    registro.reservar(ruta_registro, sha, "metabric", exploratorio=False)   # para si ya se puntuó
-    ...                                                                     # puntuar y guardar
-    registro.anotar(ruta_registro, sha, "metabric", modelo="...", exploratorio=False)
+    registro.guardar_modelo(modelo, ruta, {"familia": "coxnet", "representacion": "R2",
+                                           "semillas": {...}, "hiperparametros": {...}},
+                            datos={"x": x, "y": y})
+    modelo, ficha = registro.cargar_modelo(ruta)
+    registro.reservar(ruta_registro, ficha, "metabric", exploratorio=False)   # para si ya se puntuó
+    ...                                                                       # puntuar y guardar
+    registro.anotar(ruta_registro, ficha, "metabric", modelo="...", exploratorio=False)
 
 Cada modelo final se guarda con su SHA-256 y un fichero de metadatos al lado
-(<modelo>.json): semillas, hiperparámetros, commit y huellas de los datos de entrada.
-Cada cohorte externa se puntúa una sola vez por modelo (plan, sección 5). El registro
-es un TSV que va al repo, con el hash del modelo, la cohorte, la fecha y el commit, y
-se niega a puntuar dos veces el mismo modelo en la misma cohorte salvo que la
-puntuación se marque como exploratoria.
+(<modelo>.json): familia, representación, semillas, hiperparámetros, commit y huellas
+de los datos de entrada. Cada cohorte externa se puntúa una sola vez por modelo (plan,
+sección 5). El registro es un TSV que va al repo, con el hash del modelo, su familia,
+representación y semillas, la cohorte, la fecha y el commit. Se niega a dar una
+segunda puntuación definitiva en la misma cohorte al mismo modelo o a otro de la misma
+familia, representación y semillas (un modelo reentrenado tiene otro hash), salvo que
+la puntuación se marque como exploratoria.
 """
 
 import hashlib
@@ -25,12 +29,23 @@ import joblib
 import numpy as np
 import pandas as pd
 
-COLUMNAS = ["fecha", "modelo_sha256", "modelo", "cohorte", "commit", "exploratorio"]
-METADATOS_OBLIGATORIOS = ("semillas", "hiperparametros")
+COLUMNAS = ["fecha", "modelo_sha256", "modelo", "familia", "representacion", "semillas", "cohorte", "commit",
+            "exploratorio"]
+METADATOS_OBLIGATORIOS = ("familia", "representacion", "semillas", "hiperparametros")
 
 
 class YaPuntuado(RuntimeError):
-    """El modelo ya se puntuó en esa cohorte y la nueva puntuación no es exploratoria."""
+    """El modelo, u otro de su familia, representación y semillas, ya se puntuó en esa cohorte."""
+
+
+def clave(ficha):
+    """Familia, representación y semillas de la ficha de un modelo, como texto para el registro."""
+    faltan = [k for k in ("modelo_sha256", "familia", "representacion", "semillas") if k not in ficha]
+    if faltan:
+        raise ValueError(f"A la ficha le faltan {faltan}")
+    return {"modelo_sha256": ficha["modelo_sha256"], "familia": str(ficha["familia"]),
+            "representacion": str(ficha["representacion"]),
+            "semillas": json.dumps(ficha["semillas"], sort_keys=True, ensure_ascii=False, separators=(",", ":"))}
 
 
 def sha256(ruta):
@@ -69,7 +84,8 @@ def commit_actual(repo=None):
 def guardar_modelo(modelo, ruta, metadatos, datos=None, commit=None):
     """Guarda el modelo con joblib y, al lado, <ruta>.json con su SHA-256 y los metadatos.
 
-    metadatos tiene que incluir semillas e hiperparametros. datos: diccionario
+    metadatos tiene que incluir familia, representacion, semillas e hiperparametros
+    (un diccionario vacío si no hay: el Cox no tiene ni semillas ni hiperparámetros). datos: diccionario
     nombre -> DataFrame/array de entrada, del que se guarda la huella.
     Devuelve el SHA-256 del fichero del modelo.
     """
@@ -115,25 +131,47 @@ def leer(ruta_registro):
     return pd.read_csv(ruta_registro, sep="\t", dtype=str, keep_default_na=False)
 
 
-def ya_puntuado(ruta_registro, sha, cohorte):
-    """True si el modelo ya tiene una puntuación no exploratoria en la cohorte."""
+def puntuacion_definitiva(ruta_registro, ficha, cohorte):
+    """Fila de la puntuación no exploratoria en la cohorte del modelo, o de otro de su familia,
+    representación y semillas; None si no la hay."""
+    k = clave(ficha)
     r = leer(ruta_registro)
-    return bool(((r["modelo_sha256"] == sha) & (r["cohorte"] == cohorte) & (r["exploratorio"] == "no")).any())
+    r = r[(r["cohorte"] == cohorte) & (r["exploratorio"] == "no")]
+    mismo = r["modelo_sha256"] == k["modelo_sha256"]
+    gemelo = ((r["familia"] == k["familia"]) & (r["representacion"] == k["representacion"])
+              & (r["semillas"] == k["semillas"]))
+    r = r[mismo | gemelo]
+    return None if r.empty else r.iloc[0].to_dict()
 
 
-def reservar(ruta_registro, sha, cohorte, exploratorio=False):
-    """Para con YaPuntuado si el modelo ya se puntuó en la cohorte y esta vez no es exploratoria."""
-    if not exploratorio and ya_puntuado(ruta_registro, sha, cohorte):
-        raise YaPuntuado(f"El modelo {sha[:12]} ya se puntuó en {cohorte}. Una nueva puntuación solo "
-                         "puede ser exploratoria (--exploratorio).")
+def ya_puntuado(ruta_registro, ficha, cohorte):
+    """True si ese modelo tiene la puntuación definitiva de la cohorte (el mismo hash)."""
+    fila = puntuacion_definitiva(ruta_registro, ficha, cohorte)
+    return fila is not None and fila["modelo_sha256"] == ficha["modelo_sha256"]
 
 
-def anotar(ruta_registro, sha, cohorte, modelo="", exploratorio=False, commit=None):
+def reservar(ruta_registro, ficha, cohorte, exploratorio=False):
+    """Para con YaPuntuado si ya hay una puntuación definitiva y esta vez no es exploratoria."""
+    if exploratorio:
+        return
+    fila = puntuacion_definitiva(ruta_registro, ficha, cohorte)
+    if fila is None:
+        return
+    sha = ficha["modelo_sha256"]
+    if fila["modelo_sha256"] == sha:
+        motivo = f"El modelo {sha[:12]} ya se puntuó en {cohorte}."
+    else:
+        motivo = (f"El modelo {sha[:12]} tiene la misma familia, representación y semillas que "
+                  f"{fila['modelo_sha256'][:12]}, que ya se puntuó en {cohorte}.")
+    raise YaPuntuado(motivo + " Una nueva puntuación solo puede ser exploratoria (--exploratorio).")
+
+
+def anotar(ruta_registro, ficha, cohorte, modelo="", exploratorio=False, commit=None):
     """Añade una fila al registro (después de guardar las puntuaciones)."""
-    reservar(ruta_registro, sha, cohorte, exploratorio)
+    reservar(ruta_registro, ficha, cohorte, exploratorio)
     commit, cambios = commit if commit is not None else commit_actual()
     fila = pd.DataFrame([{"fecha": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                          "modelo_sha256": sha, "modelo": modelo, "cohorte": cohorte,
+                          "modelo": modelo, **clave(ficha), "cohorte": cohorte,
                           "commit": commit + ("+cambios" if cambios else ""),
                           "exploratorio": "sí" if exploratorio else "no"}], columns=COLUMNAS)
     ruta_registro = Path(ruta_registro)

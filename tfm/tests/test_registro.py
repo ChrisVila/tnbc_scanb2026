@@ -35,7 +35,12 @@ def modelo_juguete():
     return modelo.fit(x, y), x, y
 
 
-META = {"semillas": {"reproducibility": 2026}, "hiperparametros": {}}
+META = {"familia": "coxnet", "representacion": "R1", "semillas": {"reproducibility": 2026}, "hiperparametros": {}}
+
+
+def ficha(sha, familia="coxnet", representacion="R1", semillas=None):
+    return {"modelo_sha256": sha, "familia": familia, "representacion": representacion,
+            "semillas": {"reproducibility": 2026} if semillas is None else semillas}
 
 
 class TestGuardarModelo(unittest.TestCase):
@@ -49,12 +54,14 @@ class TestGuardarModelo(unittest.TestCase):
 
     def test_ficha_con_hash_y_metadatos(self):
         ruta = self.carpeta / "r1.joblib"
-        meta = {"representacion": "R1", "semillas": {"reproducibility": 2026}, "hiperparametros": {"l1_ratio": 0.5}}
+        meta = {"familia": "coxnet", "representacion": "R1", "semillas": {"reproducibility": 2026},
+                "hiperparametros": {"l1_ratio": 0.5}}
         sha = registro.guardar_modelo(self.modelo, ruta, meta, datos={"x": self.x, "y": self.y}, commit=COMMIT)
         ficha = json.loads(registro.ruta_ficha(ruta).read_text(encoding="utf-8"))
         self.assertEqual(ficha["modelo_sha256"], sha)
         self.assertEqual(sha, registro.sha256(ruta))
         self.assertEqual(ficha["representacion"], "R1")
+        self.assertEqual(ficha["familia"], "coxnet")
         self.assertEqual(ficha["semillas"], {"reproducibility": 2026})
         self.assertEqual(ficha["hiperparametros"], {"l1_ratio": 0.5})
         self.assertEqual(ficha["commit"], COMMIT[0])
@@ -62,10 +69,12 @@ class TestGuardarModelo(unittest.TestCase):
         cargado, _ = registro.cargar_modelo(ruta)
         np.testing.assert_allclose(cargado.predict(self.x), self.modelo.predict(self.x))
 
-    def test_exige_semillas_e_hiperparametros(self):
+    def test_exige_los_metadatos_obligatorios(self):
         ruta = self.carpeta / "sin_meta.joblib"
-        with self.assertRaises(ValueError):
-            registro.guardar_modelo(self.modelo, ruta, {"semillas": {}}, commit=COMMIT)
+        for falta in registro.METADATOS_OBLIGATORIOS:
+            meta = {k: v for k, v in META.items() if k != falta}
+            with self.assertRaises(ValueError, msg=falta):
+                registro.guardar_modelo(self.modelo, ruta, meta, commit=COMMIT)
         self.assertFalse(ruta.exists())
 
     def test_no_sobrescribe_y_detecta_cambios(self):
@@ -96,19 +105,51 @@ class TestRegistro(unittest.TestCase):
         self.dir.cleanup()
 
     def test_una_sola_vez_salvo_exploratoria(self):
-        registro.anotar(self.ruta, "abc", "metabric", modelo="r1", commit=COMMIT)
+        registro.anotar(self.ruta, ficha("abc"), "metabric", modelo="r1", commit=COMMIT)
         with self.assertRaises(registro.YaPuntuado):
-            registro.anotar(self.ruta, "abc", "metabric", modelo="r1", commit=COMMIT)
-        registro.anotar(self.ruta, "abc", "metabric", modelo="r1", exploratorio=True, commit=COMMIT)
-        registro.anotar(self.ruta, "abc", "tcga_brca", modelo="r1", commit=COMMIT)   # otra cohorte
-        registro.anotar(self.ruta, "def", "metabric", modelo="r2", commit=COMMIT)    # otro modelo
+            registro.anotar(self.ruta, ficha("abc"), "metabric", modelo="r1", commit=COMMIT)
+        registro.anotar(self.ruta, ficha("abc"), "metabric", modelo="r1", exploratorio=True, commit=COMMIT)
+        registro.anotar(self.ruta, ficha("abc"), "tcga_brca", modelo="r1", commit=COMMIT)   # otra cohorte
+        registro.anotar(self.ruta, ficha("def", representacion="R2"), "metabric", modelo="r2",
+                        commit=COMMIT)                                                       # otro modelo
         r = registro.leer(self.ruta)
         self.assertEqual(list(r.columns), registro.COLUMNAS)
         self.assertEqual(len(r), 4)
         self.assertEqual(list(r["exploratorio"]), ["no", "sí", "no", "no"])
+        self.assertEqual(r["semillas"].iloc[0], '{"reproducibility":2026}')
+        self.assertTrue(registro.ya_puntuado(self.ruta, ficha("abc"), "metabric"))
+        self.assertFalse(registro.ya_puntuado(self.ruta, ficha("ghi", representacion="R3"), "metabric"))
+
+    def test_reentrenado_de_la_misma_familia_representacion_y_semillas(self):
+        # otro hash, pero la misma familia, representación y semillas: solo exploratoria
+        registro.anotar(self.ruta, ficha("abc"), "metabric", commit=COMMIT)
+        with self.assertRaises(registro.YaPuntuado):
+            registro.anotar(self.ruta, ficha("xyz"), "metabric", commit=COMMIT)
+        self.assertFalse(registro.ya_puntuado(self.ruta, ficha("xyz"), "metabric"))
+        registro.anotar(self.ruta, ficha("xyz"), "metabric", exploratorio=True, commit=COMMIT)
+        # cambia la semilla, la representación o la familia: es otro modelo del plan
+        registro.anotar(self.ruta, ficha("s2", semillas={"reproducibility": 7}), "metabric", commit=COMMIT)
+        registro.anotar(self.ruta, ficha("r2", representacion="R2"), "metabric", commit=COMMIT)
+        registro.anotar(self.ruta, ficha("rsf", familia="rsf"), "metabric", commit=COMMIT)
+        # las semillas se comparan sin depender del orden de las claves
+        registro.anotar(self.ruta, ficha("d1", familia="deepsurv", semillas={"a": 1, "b": 2}), "metabric",
+                        commit=COMMIT)
+        with self.assertRaises(registro.YaPuntuado):
+            registro.anotar(self.ruta, ficha("d2", familia="deepsurv", semillas={"b": 2, "a": 1}), "metabric",
+                            commit=COMMIT)
+        # sin semillas (el Cox): dos Cox R0 reentrenados también cuentan como el mismo
+        registro.anotar(self.ruta, ficha("c1", familia="cox", representacion="R0", semillas={}), "metabric",
+                        commit=COMMIT)
+        with self.assertRaises(registro.YaPuntuado):
+            registro.anotar(self.ruta, ficha("c2", familia="cox", representacion="R0", semillas={}), "metabric",
+                            commit=COMMIT)
+
+    def test_ficha_incompleta(self):
+        with self.assertRaises(ValueError):
+            registro.anotar(self.ruta, {"modelo_sha256": "abc", "semillas": {}}, "metabric", commit=COMMIT)
 
     def test_commit_con_cambios_queda_marcado(self):
-        registro.anotar(self.ruta, "abc", "metabric", commit=("1" * 40, True), exploratorio=True)
+        registro.anotar(self.ruta, ficha("abc"), "metabric", commit=("1" * 40, True), exploratorio=True)
         self.assertTrue(registro.leer(self.ruta)["commit"].iloc[0].endswith("+cambios"))
 
 
@@ -143,6 +184,20 @@ class TestPuntuar(unittest.TestCase):
         ruta_exp = self._puntuar(exploratorio=True)
         self.assertIn("_exploratorio", ruta_exp.name)
         self.assertEqual(len(registro.leer(self.reg)), 2)
+
+    def test_reentrenado_solo_exploratorio(self):
+        self._puntuar()
+        modelo, x, y = modelo_juguete()
+        otro = Path(self.dir.name) / "modelos" / "r1_reentrenado.joblib"
+        modelo.set_params(modelo__l1_ratio=0.9).fit(x, y)
+        sha = registro.guardar_modelo(modelo, otro, META, commit=COMMIT)
+        self.assertNotEqual(sha, self.sha)
+        with self.assertRaises(registro.YaPuntuado):
+            score_external.puntuar(otro, self.externa, "metabric", self.salida, self.reg, commit=COMMIT)
+        salida = score_external.puntuar(otro, self.externa, "metabric", self.salida, self.reg, commit=COMMIT,
+                                        exploratorio=True)
+        self.assertIn("_exploratorio", salida.name)
+        self.assertEqual(list(registro.leer(self.reg)["exploratorio"]), ["no", "sí"])
 
     def test_exploratorias_no_se_sobrescriben(self):
         import time

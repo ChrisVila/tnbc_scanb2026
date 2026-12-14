@@ -20,11 +20,16 @@ import pandas as pd
 from sksurv.metrics import brier_score, concordance_index_censored, concordance_index_ipcw, cumulative_dynamic_auc
 from sksurv.util import Surv
 
-# Horizonte del C de Uno, tiempo del AUC y final del Brier integrado, en años (plan, sección 6)
-TAU = {"scanb": 10.0, "metabric": 10.0, "tcga_brca": 5.0}
+# Horizonte del C de Uno, tiempo del AUC y final del Brier integrado, en años (plan, sección 6).
+# SCAN-B y TCGA-BRCA usan tau = 5 porque a 10 años queda en riesgo una parte pequeña de las
+# pacientes y la G de la censura es baja (0,14 y 0,07); METABRIC, tau = 10 (G 0,81). La
+# brecha de generalización (H3) usa el C a 5 años en las tres cohortes y la sensibilidad 2,
+# el otro horizonte (#30).
+TAU = {"scanb": 5.0, "metabric": 10.0, "tcga_brca": 5.0}
+HORIZONTES = (5.0, 10.0)
 T_AUC = 5.0
-BRIER_HASTA = {"scanb": 8.0, "metabric": 8.0, "tcga_brca": 5.0}
-PASO_BRIER = 1 / 12            # rejilla mensual
+BRIER_HASTA = {"scanb": 5.0, "metabric": 8.0, "tcga_brca": 5.0}
+MESES_ANO = 12                 # rejilla mensual del Brier: k / 12 años
 N_BOOTSTRAP = 1000
 
 
@@ -55,7 +60,7 @@ def auc_tiempo(y, riesgo, t=T_AUC):
     return float(auc[0])
 
 
-def rejilla_brier(y, hasta, paso=PASO_BRIER):
+def rejilla_brier(y, hasta, por_ano=MESES_ANO):
     """Tiempos mensuales del Brier integrado: de 1 mes a `hasta`, iguales en todos los conjuntos.
 
     Para si el seguimiento del conjunto evaluado no llega más allá de `hasta`.
@@ -63,7 +68,9 @@ def rejilla_brier(y, hasta, paso=PASO_BRIER):
     _, tiempo = _partes(y)
     if tiempo.max() <= hasta:
         raise ValueError(f"El seguimiento acaba en {tiempo.max():.2f} años y el Brier llega a {hasta}")
-    return np.arange(1, int(round(hasta / paso)) + 1) * paso
+    # k / 12 y no k * (1/12): así un tiempo de k meses (meses / 12, o días / 365,25 cuando
+    # caen en un mes exacto) es el mismo número que el punto de la rejilla
+    return np.arange(1, int(round(hasta * por_ano)) + 1) / por_ano
 
 
 def brier_mensual(y, probabilidades, tiempos):
@@ -100,10 +107,14 @@ def brier_integrado(y, superv, hasta):
 def metricas(y, riesgo, cohorte, superv=None):
     """Métricas del plan para un conjunto evaluado: C de Uno, C de Harrell, AUC a 5 años y Brier integrado.
 
-    El Brier solo se calcula si se da superv (función de supervivencia del modelo).
+    c_uno es el C de Uno con el tau de la cohorte (TAU). c_uno_5a y c_uno_10a son el C
+    de Uno a 5 y a 10 años, para la brecha de generalización (siempre a 5) y para la
+    sensibilidad 2 (el otro horizonte). El Brier solo se calcula si se da superv
+    (función de supervivencia del modelo).
     """
-    m = {"c_uno": c_uno(y, riesgo, TAU[cohorte]), "c_harrell": c_harrell(y, riesgo),
-         "auc_5a": auc_tiempo(y, riesgo, T_AUC)}
+    m = {"c_uno": c_uno(y, riesgo, TAU[cohorte])}
+    m.update({f"c_uno_{h:g}a": c_uno(y, riesgo, h) for h in HORIZONTES})
+    m.update({"c_harrell": c_harrell(y, riesgo), "auc_5a": auc_tiempo(y, riesgo, T_AUC)})
     if superv is not None:
         m["brier_integrado"] = brier_integrado(y, superv, BRIER_HASTA[cohorte])
     return m

@@ -101,6 +101,14 @@ class TestMetricas(unittest.TestCase):
         with self.assertRaises(ValueError):                              # el seguimiento no pasa de 8 años
             metrics.rejilla_brier(metrics.respuesta(self.evento, np.minimum(self.tiempo, 8.0)), 8.0)
 
+    def test_rejilla_cae_justo_en_meses_y_dias(self):
+        # un tiempo de k meses (k / 12) o de 487 días (16 meses exactos) es el mismo número
+        # que el punto de la rejilla, para que una muerte justo ahí cuente como T <= t
+        t = metrics.rejilla_brier(metrics.respuesta(self.evento, self.tiempo), 8.0)
+        self.assertTrue((t == np.arange(1, 97) / 12).all())
+        self.assertEqual(t[15], 487 / 365.25)
+        self.assertEqual(t[59], 60 / 12)
+
     def test_brier_igual_que_scikit_survival(self):
         # con seguimiento desde antes del primer mes, coincide con integrated_brier_score
         from sksurv.metrics import integrated_brier_score
@@ -129,11 +137,21 @@ class TestMetricas(unittest.TestCase):
     def test_metricas_por_cohorte(self):
         y = metrics.respuesta(self.evento, self.tiempo)
         m = metrics.metricas(y, self.riesgo, "tcga_brca")
-        self.assertEqual(set(m), {"c_uno", "c_harrell", "auc_5a"})
+        self.assertEqual(set(m), {"c_uno", "c_uno_5a", "c_uno_10a", "c_harrell", "auc_5a"})
         self.assertAlmostEqual(m["c_uno"], metrics.c_uno(y, self.riesgo, 5.0))
+        self.assertAlmostEqual(m["c_uno_10a"], metrics.c_uno(y, self.riesgo, 10.0))
         m = metrics.metricas(y, self.riesgo, "metabric",
                              superv=lambda t: np.full((len(self.tiempo), len(t)), 0.5))
         self.assertIn("brier_integrado", m)
+        self.assertEqual(m["c_uno"], m["c_uno_10a"])
+        self.assertNotEqual(m["c_uno"], m["c_uno_5a"])
+
+    def test_horizontes_del_plan(self):
+        # #30: SCAN-B y TCGA-BRCA con tau = 5 y Brier hasta 5 años; METABRIC con tau = 10 y Brier hasta 8
+        self.assertEqual(metrics.TAU, {"scanb": 5.0, "metabric": 10.0, "tcga_brca": 5.0})
+        self.assertEqual(metrics.BRIER_HASTA, {"scanb": 5.0, "metabric": 8.0, "tcga_brca": 5.0})
+        y = metrics.respuesta(self.evento, self.tiempo)
+        self.assertEqual(metrics.metricas(y, self.riesgo, "scanb")["c_uno"], metrics.c_uno(y, self.riesgo, 5.0))
 
 
 class TestBootstrap(unittest.TestCase):
