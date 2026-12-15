@@ -17,6 +17,11 @@ representación y semillas, la cohorte, la fecha y el commit. Se niega a dar una
 segunda puntuación definitiva en la misma cohorte al mismo modelo o a otro de la misma
 familia, representación y semillas (un modelo reentrenado tiene otro hash), salvo que
 la puntuación se marque como exploratoria.
+
+La representación lleva el nombre completo de la variante (#31), para que las
+sensibilidades que reentrenan un modelo no cuenten como el modelo principal: "R1",
+"R1 z por protocolo", "R2", "R2 PMID", "R2 barajada 3" (la tercera permutación de
+regulones), "R0 + PAM50", etc.
 """
 
 import hashlib

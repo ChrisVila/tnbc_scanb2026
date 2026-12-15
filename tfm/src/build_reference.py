@@ -23,7 +23,8 @@ externa (después de puntuar con score_external.py, que deja el registro):
   - Métricas en METABRIC y TCGA-BRCA con IC por bootstrap pareado: los mismos 1.000
     remuestreos para los dos modelos, con los índices guardados.
   - Potencia de la sección 7 del plan con el error estándar observado en METABRIC
-    del C de Uno con tau = 10.
+    del C de Uno con tau = 10. El umbral de detección es el ΔC mínimo con la
+    correlación de 0,8 (tabla_potencia).
   c_uno es el C de Uno con el tau de cada cohorte (5 años en SCAN-B y TCGA-BRCA, 10 en
   METABRIC); c_uno_5a y c_uno_10a, a los dos horizontes, para la brecha de
   generalización y la sensibilidad 2.
@@ -145,7 +146,7 @@ def metricas_fijas(y, riesgo, superv, tiempos, cohorte):
 
 def evaluacion_externa(cfg):
     semilla = cfg["seeds"]["reproducibility"]
-    filas, potencia = [], []
+    filas, potencia = [], None
     for cohorte in EXTERNAS:
         x, y = preprocess.datos_modelo(cfg, cohorte, genes=False)
         datos = {nombre: puntuaciones(cfg, nombre, cohorte, x.index) for nombre in MODELOS}
@@ -171,15 +172,29 @@ def evaluacion_externa(cfg):
             ca, cb = remuestreos[a]["c_uno"], remuestreos[b]["c_uno"]
             ee = float(np.mean([ca.std(ddof=1), cb.std(ddof=1)]))
             rho = float(np.corrcoef(ca, cb)[0, 1])
-            for fuente, r in [("correlación supuesta en el plan", RHO_PLAN[0]),
-                              ("correlación supuesta en el plan", RHO_PLAN[1]),
-                              ("correlación observada entre R0 y R0 + PAM50", rho)]:
-                ee_dif = metrics.ee_pareado(ee, ee, r)
-                potencia.append({"fuente": fuente, "ee_c_uno": ee, "rho": r, "ee_diferencia": ee_dif,
-                                 "delta_minimo": metrics.delta_minimo(ee_dif)})
+            potencia = tabla_potencia(ee, rho)
             log.info("METABRIC: EE del C de Uno %.4f, correlación R0 / R0 + PAM50 %.3f", ee, rho)
         log.info("%s: evaluación externa hecha", expression.NOMBRES[cohorte])
-    return pd.DataFrame(filas), pd.DataFrame(potencia)
+    return pd.DataFrame(filas), potencia
+
+
+def tabla_potencia(ee, rho_observada):
+    """ΔC mínimo detectable en METABRIC con el EE bootstrap del C de Uno (plan, sección 7).
+
+    El umbral de detección es el ΔC mínimo con RHO_PLAN[0] = 0,8, el extremo conservador
+    de la correlación que supone el plan, fijado en el #31 antes de puntuar R1 y R2. La
+    correlación observada entre R0 y R0 + PAM50 se da como dato, pero no vale para el ΔC
+    principal: esos dos modelos solo se diferencian en los cuatro indicadores del PAM50.
+    """
+    filas = []
+    for fuente, r, uso in [("correlación supuesta en el plan", RHO_PLAN[0], "umbral de detección"),
+                           ("correlación supuesta en el plan", RHO_PLAN[1], "referencia"),
+                           ("correlación observada entre R0 y R0 + PAM50", rho_observada,
+                            "no aplicable al ΔC principal")]:
+        ee_dif = metrics.ee_pareado(ee, ee, r)
+        filas.append({"fuente": fuente, "ee_c_uno": ee, "rho": r, "ee_diferencia": ee_dif,
+                      "delta_minimo": metrics.delta_minimo(ee_dif), "uso": uso})
+    return pd.DataFrame(filas)
 
 
 def main(argv=None):

@@ -314,6 +314,16 @@ class TestPotencia(unittest.TestCase):
         self.assertAlmostEqual(metrics.delta_minimo(metrics.ee_pareado(ee, ee, 0.8)), 0.0301, places=3)
         self.assertAlmostEqual(metrics.delta_minimo(metrics.ee_pareado(ee, ee, 0.9)), 0.0213, places=3)
 
+    def test_umbral_con_rho_08_y_observada_no_aplicable(self):
+        p = build_reference.tabla_potencia(0.010, 0.957)
+        self.assertEqual(list(p["rho"]), [0.8, 0.9, 0.957])
+        self.assertEqual(list(p["uso"]), ["umbral de detección", "referencia", "no aplicable al ΔC principal"])
+        # a mano: z(0,975) + z(0,8) = 1,95996 + 0,84162, EE de la diferencia = EE * raíz(2 (1 - rho))
+        umbral = p.loc[p["uso"] == "umbral de detección"].iloc[0]
+        self.assertAlmostEqual(umbral["ee_diferencia"], 0.010 * np.sqrt(0.4), places=12)
+        self.assertAlmostEqual(umbral["delta_minimo"], (1.959964 + 0.841621) * 0.010 * np.sqrt(0.4), places=6)
+        self.assertEqual((p["uso"] == "umbral de detección").sum(), 1)
+
 
 class TestCargarParticiones(unittest.TestCase):
     def test_ida_y_vuelta(self):

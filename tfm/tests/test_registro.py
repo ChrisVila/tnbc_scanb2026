@@ -146,6 +146,20 @@ class TestRegistro(unittest.TestCase):
             registro.anotar(self.ruta, ficha("c2", familia="cox", representacion="R0", semillas={}), "metabric",
                             commit=COMMIT)
 
+    def test_sensibilidades_con_su_nombre(self):
+        # las sensibilidades que reentrenan un modelo llevan el nombre completo en la representación,
+        # con la misma familia y semillas que el modelo principal: cada una tiene su puntuación definitiva
+        nombres = ["R1", "R1 z por protocolo", "R1 ComBat", "R2", "R2 PMID", "R2 barajada 1", "R2 barajada 3"]
+        for i, nombre in enumerate(nombres):
+            registro.anotar(self.ruta, ficha(f"m{i}", representacion=nombre), "metabric", commit=COMMIT)
+        r = registro.leer(self.ruta)
+        self.assertEqual(list(r["representacion"]), nombres)
+        self.assertEqual(list(r["exploratorio"]), ["no"] * len(nombres))
+        # y cada variante sigue sin poder puntuarse dos veces
+        for i, nombre in enumerate(nombres):
+            with self.assertRaises(registro.YaPuntuado, msg=nombre):
+                registro.anotar(self.ruta, ficha(f"otro{i}", representacion=nombre), "metabric", commit=COMMIT)
+
     def test_ficha_incompleta(self):
         with self.assertRaises(ValueError):
             registro.anotar(self.ruta, {"modelo_sha256": "abc", "semillas": {}}, "metabric", commit=COMMIT)
